@@ -38,6 +38,36 @@ def identity(url):
     return (q.get("dbcode",""), q["filename"]) if q.get("filename") else url
 
 
+def read_abstract(page, pause):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if gated(page) or "login.cnki" in page.url:
+            pause("请在知网窗口完成验证或登录，再点击继续")
+            deadline = time.monotonic() + 10
+            continue
+        for frame in page.frames:
+            if not (urlsplit(frame.url).hostname or "").endswith(".cnki.net"):
+                continue
+            abstract = frame.evaluate("""() => {
+                for (const el of document.querySelectorAll(
+                    '#ChDivSummary,.abstract-text,.abstract .text,meta[name="citation_abstract"],meta[name="DC.Description" i]'
+                )) {
+                    const text = (el.content || el.innerText || '').trim();
+                    if (text) return text;
+                }
+                const lines = (document.body?.innerText || '').split(/\\n/).map(s => s.trim()).filter(Boolean);
+                for (let i = 0; i < lines.length; i++) {
+                    const match = lines[i].match(/^摘\\s*要\\s*[：:]\\s*(.*)$/);
+                    if (match && match[1]) return match[1];
+                }
+                return '';
+            }""")
+            if abstract:
+                return abstract
+        page.wait_for_timeout(350)
+    return ""
+
+
 def collect(queries, limit, pause, notify, receive, *, setup_context=None, visible=True):
     seen = set()
     with sync_playwright() as pw:
@@ -63,9 +93,10 @@ def collect(queries, limit, pause, notify, receive, *, setup_context=None, visib
                         continue
                     cells = dict(link["cells"])
                     detail.bring_to_front()
-                    detail.goto(url, wait_until="domcontentloaded")
-                    ready(detail, pause, ".wx-tit h1, .brief h1, .doc-top h1, h1")
-                    abstract = first_text(detail, "#ChDivSummary, .abstract-text, .abstract .text")
+                    response = detail.goto(url, wait_until="domcontentloaded", referer=results.url)
+                    if response and response.status in (401, 403, 429) and not gated(detail):
+                        raise RuntimeError(f"知网限制访问（{response.status}）")
+                    abstract = read_abstract(detail, pause)
                     date = cells.get("date","") or first_text(detail,".top-tip")
                     year = re.search(r"(?:19|20)\d{2}",date)
                     receive(dict(题名=link["title"], 作者=cells.get("author",""), 期刊=cells.get("source",""),

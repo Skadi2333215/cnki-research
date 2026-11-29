@@ -1,4 +1,7 @@
+import json
+from concurrent.futures import ThreadPoolExecutor
 import os
+import settings
 import queue
 import threading
 from datetime import date
@@ -29,7 +32,7 @@ class Workspace:
         topic = data["topic"].strip()
         if not topic:
             raise ValueError("请填写研究主题")
-        key = data["key"].strip() or os.getenv("DEEPSEEK_API_KEY", "")
+        key = data["key"].strip() or settings.read_key() or os.getenv("DEEPSEEK_API_KEY", "")
         def ask(instruction, content):
             return model(data["model"], key, instruction, content)
 
@@ -62,18 +65,35 @@ class Workspace:
                 self.resume.clear()
                 self.emit("pause", message)
                 self.resume.wait()
-            def receive(row):
-                if eligible(row,start,end,catalog,levels):
-                    self.emit("status","正在筛选：" + row["题名"])
-                    assess(row,topic,ask)
-                    rows.append(row)
-                    save(path,rows,meta)
-                    self.emit("count", len(rows))
-            try:
-                meta["状态"] = collect(qs,limit,pause,lambda m:self.emit("status",m),receive)
-            except Exception as exc:
-                meta["状态"] = "中断：" + str(exc)
-            save(path,rows,meta)
+            checkpoint = path.with_suffix(".jsonl")
+            with checkpoint.open("x", encoding="utf-8") as journal:
+                def receive(row):
+                    journal.write(json.dumps(row, ensure_ascii=False) + "\n")
+                    journal.flush()
+
+                try:
+                    meta["状态"] = collect(qs, limit, pause, lambda m: self.emit("status", m), receive)
+                except Exception as exc:
+                    meta["状态"] = "采集中断：" + str(exc)
+
+            with checkpoint.open(encoding="utf-8") as journal:
+                for line in journal:
+                    row = json.loads(line)
+                    if eligible(row, start, end, catalog, levels):
+                        rows.append(row)
+
+            def screen(row):
+                assess(row, topic, ask)
+
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                for offset in range(0, len(rows), 3):
+                    self.emit("status", f"摘要筛选中，已完成 {offset}/{len(rows)} 篇")
+                    batch = rows[offset:offset + 3]
+                    list(pool.map(screen, batch))
+                    self.emit("count", offset + len(batch))
+            save(path, rows, meta)
+            if not meta["状态"].startswith("采集中断"):
+                checkpoint.unlink(missing_ok=True)
             self.output = path
             self.emit("file",path.name)
             self.emit("status",f'{meta["状态"]}，已保存 {len(rows)} 篇。')
@@ -93,8 +113,14 @@ class Workspace:
         if source["frame"] != source["page"].main_frame or source["frame"].url != FRONT.as_uri():
             raise ValueError("页面来源无效")
         if action == "init":
-            return dict(end=date.today().year,folder=str(Path.home()/"Documents"/"知网检索结果"),
-                        catalog=str(ROOT/"期刊目录.csv"),envKey=bool(os.getenv("DEEPSEEK_API_KEY")))
+            prefs = settings.preferences()
+            return dict(end=date.today().year, folder=prefs.get("folder") or str(Path.home()/"Documents"/"知网检索结果"),
+                        catalog=prefs.get("catalog") or str(ROOT/"期刊目录.csv"), models=settings.MODELS,
+                        model=prefs.get("model", settings.MODELS[0]), savedKey=bool(settings.read_key()),
+                        envKey=bool(os.getenv("DEEPSEEK_API_KEY")))
+        if action == "settings":
+            settings.store(data, str(ROOT/"期刊目录.csv"))
+            return
         if action in ("plan","search"):
             self.run(action,data)
         elif action == "events":
