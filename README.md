@@ -1,6 +1,6 @@
 # 知网研究检索
 
-Windows 用户双击 dist 文件夹中的「知网文献检索.exe」启动。程序包含 Python 运行环境和内置期刊目录，检索时使用系统的 Microsoft Edge。在左侧「服务与文件」中配置模型服务及结果位置。默认输出到个人目录下的 Documents/知网检索结果。源码用户也可运行「启动.cmd」。
+Windows 用户双击 dist 文件夹中的「知网文献检索.exe」启动。程序包含 Python 运行环境和内置期刊目录，检索时使用系统的 Microsoft Edge。在顶部「服务与文件」中配置模型服务及结果位置。默认输出到个人目录下的 Documents/知网检索结果。
 
 1. 在「服务与文件」填写 DeepSeek API Key。默认使用 deepseek-flash；研究主题和摘要会发送到 DeepSeek 官方接口。密钥仅在本次运行中使用，也可通过 DEEPSEEK_API_KEY 环境变量提供。
 2. 输入研究主题，生成并调整检索词。每行是一轮独立搜索。也可以直接填写检索词。
