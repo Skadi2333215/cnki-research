@@ -1,0 +1,326 @@
+package main
+
+// 知网页面操作：只负责打开、识别和读取页面，不包含检索规则。
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/page"
+	cd "github.com/chromedp/chromedp"
+)
+
+var searchURL = "https://kns.cnki.net/kns8s/defaultresult/index?kw="
+
+// edgeExtra 供测试追加浏览器参数。
+var edgeExtra []cd.ExecAllocatorOption
+
+// errRestart 表示页面被验证打断后回到了初始状态，需要从头重新检索这个词。
+var errRestart = errors.New("知网验证后页面已重置")
+
+// Edge 是一个会记住验证状态的浏览器窗口。
+type Edge struct {
+	ctx    context.Context
+	cancel func()
+	gate   func(bool)  // 遇到或通过人机验证时通知
+	stop   func() bool // 用户是否要求结束当前步骤
+}
+
+func findEdge() (string, error) {
+	for _, v := range []string{"ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"} {
+		p := filepath.Join(os.Getenv(v), "Microsoft", "Edge", "Application", "msedge.exe")
+		if _, err := os.Stat(p); err == nil {
+			return p, nil
+		}
+	}
+	return "", errors.New("没有找到 Microsoft Edge")
+}
+
+func openEdge(gate func(bool), stop func() bool) (*Edge, error) {
+	exe, err := findEdge()
+	if err != nil {
+		return nil, err
+	}
+	cache, _ := os.UserCacheDir()
+	alloc, a := cd.NewExecAllocator(context.Background(), append([]cd.ExecAllocatorOption{
+		cd.ExecPath(exe), cd.NoFirstRun, cd.NoDefaultBrowserCheck,
+		cd.UserDataDir(filepath.Join(cache, "CNKIResearch", "Edge")),
+		cd.Flag("disable-blink-features", "AutomationControlled"),
+		cd.WindowSize(1280, 900),
+	}, edgeExtra...)...)
+	ctx, b := cd.NewContext(alloc)
+	if err := cd.Do(ctx, cd.Navigate("about:blank")); err != nil {
+		b()
+		a()
+		if strings.Contains(err.Error(), "exit") || strings.Contains(err.Error(), "websocket") {
+			return nil, errors.New("Edge 没能启动。如果上一次的知网窗口还开着，请先关掉它再重试")
+		}
+		return nil, fmt.Errorf("Edge 没能启动：%v", err)
+	}
+	return &Edge{ctx: ctx, cancel: func() { b(); a() }, gate: gate, stop: stop}, nil
+}
+
+func (e *Edge) close() {
+	if e != nil {
+		e.cancel()
+	}
+}
+
+func (e *Edge) alive() bool {
+	if e == nil || e.ctx.Err() != nil {
+		return false
+	}
+	_, err := evalJS[bool](e.ctx, "true")
+	return err == nil
+}
+
+func evalJS[T any](ctx context.Context, js string) (T, error) {
+	t, c := context.WithTimeout(ctx, 10*time.Second)
+	defer c()
+	return cd.Run(t, cd.Evaluate[T](js))
+}
+
+func jsStr(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+func transient(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	msg := err.Error()
+	for _, c := range []string{"ERR_CONNECTION", "ERR_TIMED_OUT", "ERR_NETWORK_CHANGED", "ERR_INTERNET_DISCONNECTED", "ERR_EMPTY_RESPONSE", "ERR_NAME_NOT_RESOLVED", "execution context was destroyed", "Cannot find context"} {
+		if strings.Contains(msg, c) {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Edge) browserLost(err error) error {
+	if e.ctx.Err() != nil {
+		return errors.New("知网的 Edge 窗口被关掉了，点重试会重新打开")
+	}
+	return err
+}
+
+func (e *Edge) navigate(u string) error {
+	var err error
+	for attempt := range 4 {
+		if attempt > 0 {
+			time.Sleep(time.Duration(attempt*3) * time.Second)
+		}
+		t, c := context.WithTimeout(e.ctx, 45*time.Second)
+		_, err = cd.RunResponse(t, cd.Navigate(u))
+		c()
+		if err == nil || e.ctx.Err() != nil || !transient(err) {
+			break
+		}
+	}
+	if err != nil {
+		return e.browserLost(fmt.Errorf("知网页面打不开：%v", err))
+	}
+	return nil
+}
+
+const gateJS = `(/验证/.test(document.title)||location.pathname.includes('/verify')||location.hostname.startsWith('login.')||/请完成安全验证|向右滑动完成验证|访问过于频繁|请先登录后继续/.test((document.body?.innerText||'').slice(0,800)))`
+
+// waitFor 等待页面满足条件。遇到人机验证时把窗口提到最前，一直等到用户完成，再继续计时。
+// 返回值 gated 表示等待期间出现过验证。
+func (e *Edge) waitFor(test string, seconds int) (gated bool, err error) {
+	deadline := time.Now().Add(time.Duration(seconds) * time.Second)
+	blocked := false
+	for {
+		if e.stop() {
+			return gated, errStopped
+		}
+		s, err := evalJS[string](e.ctx, "("+gateJS+"?'gate':(("+test+")?'ready':'wait'))")
+		switch {
+		case err != nil && e.ctx.Err() == nil && transient(err):
+			s = "wait"
+		case err != nil:
+			return gated, e.browserLost(err)
+		}
+		if s == "gate" {
+			if !blocked {
+				blocked, gated = true, true
+				cd.Call(e.ctx, page.BringToFront, cdp.Empty{})
+				e.gate(true)
+			}
+			time.Sleep(time.Second)
+			continue
+		}
+		if blocked {
+			blocked = false
+			e.gate(false)
+			deadline = time.Now().Add(time.Duration(seconds) * time.Second)
+		}
+		if s == "ready" {
+			return gated, nil
+		}
+		if time.Now().After(deadline) {
+			return gated, errTimeout
+		}
+		time.Sleep(400 * time.Millisecond)
+	}
+}
+
+var (
+	errStopped = errors.New("已按要求结束")
+	errTimeout = errors.New("页面等待超时")
+)
+
+const linksJS = `[...document.querySelectorAll('#gridTable td.name a.fz14,#gridTable dd h6 a')]`
+const emptyJS = `/暂无数据|未检索到|抱歉，暂无|没有找到/.test(document.querySelector('#gridTable')?.innerText||'')`
+const listReadyJS = `(` + linksJS + `.length>0||` + emptyJS + `)`
+
+// changed 在动作前做标记，返回一段判断列表是否已刷新的脚本。
+func (e *Edge) mark() error {
+	_, err := evalJS[bool](e.ctx, "(window.__prev="+linksJS+".map(a=>[a,a.href]),true)")
+	return err
+}
+
+const refreshedJS = `(` + emptyJS + `||(` + linksJS + `.length>0&&(!window.__prev||!window.__prev.length||window.__prev.some(([a,h])=>!a.isConnected||a.href!==h))))`
+
+// act 执行一个会刷新结果列表的点击，并等待刷新完成。
+func (e *Edge) act(click string) (bool, error) {
+	if err := e.mark(); err != nil {
+		return false, err
+	}
+	ok, err := evalJS[bool](e.ctx, click)
+	if err != nil || !ok {
+		return false, err
+	}
+	gated, err := e.waitFor(refreshedJS, 30)
+	if err == nil && gated {
+		return true, errRestart
+	}
+	if errors.Is(err, errTimeout) {
+		return true, errors.New("知网结果列表没有刷新")
+	}
+	return true, err
+}
+
+func levelBox(level string) string {
+	return `document.querySelector('dl[groupid=LYBSM] input[type=checkbox][text=` + jsStr(level) + `]')`
+}
+
+// search 打开一个检索词的结果页：勾选来源类别、切换到带摘要的详细视图、每页 50 篇。
+// 返回 false 表示这个检索词在所选条件下没有结果。
+func (e *Edge) search(query string, levels []string) (bool, error) {
+	if err := e.navigate(searchURL + url.QueryEscape(query)); err != nil {
+		return false, err
+	}
+	if _, err := e.waitFor(listReadyJS, 40); err != nil {
+		if errors.Is(err, errTimeout) {
+			return false, errors.New("没有识别到知网结果页，知网页面可能改版了")
+		}
+		return false, err
+	}
+	if empty, _ := evalJS[bool](e.ctx, emptyJS); empty {
+		return false, nil
+	}
+	if len(levels) > 0 {
+		if _, err := e.waitFor("document.querySelector('dl[groupid=LYBSM] input')", 15); err != nil {
+			if errors.Is(err, errTimeout) {
+				return false, nil // 没有来源类别分组，说明结果里没有核心期刊
+			}
+			return false, err
+		}
+		any := false
+		for _, l := range levels {
+			exists, _ := evalJS[bool](e.ctx, "!!"+levelBox(l))
+			if !exists {
+				continue
+			}
+			any = true
+			if _, err := e.act("(()=>{const b=" + levelBox(l) + ";if(!b||b.checked)return false;b.click();return true})()"); err != nil {
+				return false, err
+			}
+		}
+		if !any {
+			return false, nil
+		}
+		for _, l := range levels {
+			if ok, _ := evalJS[bool](e.ctx, "!!"+levelBox(l)+"?.checked||!"+levelBox(l)); !ok {
+				return false, errors.New("没能勾选来源类别 " + l)
+			}
+		}
+	}
+	if has, _ := evalJS[bool](e.ctx, "!!document.querySelector('#gridTable dd h6 a')"); !has {
+		if _, err := e.act("(()=>{const i=document.querySelector('.icon-detail');if(!i)return false;i.click();return true})()"); err != nil {
+			return false, err
+		}
+		if has, _ := evalJS[bool](e.ctx, "!!document.querySelector('#gridTable dd h6 a')"); !has {
+			return false, errors.New("没能切换到带摘要的详细视图，知网页面可能改版了")
+		}
+	}
+	if per, _ := evalJS[string](e.ctx, "document.querySelector('#perPageDiv .sort-default span')?.innerText.trim()||''"); per != "50" {
+		if _, err := e.act("(()=>{const a=document.querySelector('#perPageDiv li[data-val=\"50\"] a');if(!a)return false;a.click();return true})()"); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+const readJS = `[...document.querySelectorAll('#gridTable dd')].map(d=>{
+ const a=d.querySelector('h6 a'),abs=d.querySelector('.abstract'),base=d.querySelector('.baseinfo');
+ const txt=el=>(el?.textContent||'').replace(/\s+/g,' ').trim();
+ const abstract=abs?txt(abs).replace(/^摘要[：:]\s*/,''):'';
+ const id=d.querySelector('[data-filename]');
+ return {ID:id?(id.dataset.dbname||'')+'/'+id.dataset.filename:'',Title:txt(a),Link:a?.href||'',
+  Authors:[...d.querySelectorAll('.authorinfo a[href*="/author/"]')].map(txt).filter(Boolean).join('; '),
+  Journal:txt(base?.querySelector('a')),Kind:txt(base?.querySelector('span')).replace(/[【】]/g,''),
+  Date:txt(base?.querySelector('.date')),
+  Keywords:[...d.querySelectorAll('.keywords a')].map(x=>txt(x).replace(/[;；]$/,'').trim()).filter(Boolean).join('; '),
+  Abstract:abstract}})`
+
+func (e *Edge) read() ([]Paper, error) {
+	ps, err := evalJS[[]Paper](e.ctx, readJS)
+	if err != nil {
+		return nil, e.browserLost(err)
+	}
+	out := ps[:0]
+	for _, p := range ps {
+		if p.Title == "" {
+			continue
+		}
+		if p.ID == "" {
+			p.ID = p.Title + "|" + p.Journal
+		}
+		trimmed := strings.TrimRight(p.Abstract, ".…。 ")
+		p.Full = p.Abstract != "" && !strings.HasSuffix(p.Abstract, "...") && !strings.HasSuffix(p.Abstract, "…")
+		if !p.Full {
+			p.Abstract = trimmed
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// next 翻到下一页，没有下一页时返回 false。
+func (e *Edge) next() (bool, error) {
+	acted, err := e.act(`(()=>{const a=document.querySelector('#PageNext');if(!a||!a.offsetWidth||a.classList.contains('disabled'))return false;a.click();return true})()`)
+	return acted, err
+}
+
+// abstract 打开详情页读取完整摘要，读不到时返回空字符串。
+func (e *Edge) abstract(link string) (string, error) {
+	if err := e.navigate(link); err != nil {
+		return "", err
+	}
+	const js = `(document.querySelector('#ChDivSummary')?.innerText||document.querySelector('.abstract-text')?.innerText||'').trim()`
+	if _, err := e.waitFor(js, 20); err != nil {
+		if errors.Is(err, errTimeout) {
+			return "", nil
+		}
+		return "", err
+	}
+	return evalJS[string](e.ctx, js)
+}

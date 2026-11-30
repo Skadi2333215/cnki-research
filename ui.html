@@ -1,28 +1,403 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>知网文献检索</title>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>知网文献检索</title>
 <style>
-*{box-sizing:border-box}body{margin:0;color:#202639;background:#f5f5f8;font:14px Inter,"Microsoft YaHei UI",sans-serif}button,input,textarea,select{font:inherit}button{cursor:pointer}button:disabled{opacity:.45;cursor:wait}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #9ab2ff;outline-offset:2px}
-header{background:#202434;color:white;padding:0 max(5vw,24px);height:66px;display:flex;align-items:center;gap:36px}.brand{display:flex;align-items:center;gap:12px;font-weight:700;font-size:18px}.mark{width:27px;height:33px;border:2px solid #cbd3ff;border-radius:3px;display:grid;place-items:center;box-shadow:-4px 4px #56629a;color:#dfe4ff;font-family:Georgia}.nav{display:flex;gap:8px;height:100%}.nav button{background:none;color:#b7bbce;border:0;padding:0 14px;border-bottom:3px solid transparent}.nav .active{color:#fff;border-color:#9cacff}main{max-width:1150px;margin:0 auto;padding:32px 5vw}h1{font:700 34px/1.3 "Microsoft YaHei UI",sans-serif;letter-spacing:-1px;margin:0 0 20px}h2{font-size:17px;margin:0 0 16px}section,aside{border:1px solid #dedfe8;background:white;border-radius:14px;padding:22px;margin-bottom:14px}.layout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(240px,1fr);gap:18px;align-items:start}.row{display:flex;align-items:center;gap:12px}.spread{justify-content:space-between}.grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}label{display:block;font-size:13px;font-weight:600}input:not([type=checkbox]),textarea,select{width:100%;border:1px solid #ccd0dd;background:#fcfcfe;border-radius:8px;padding:10px 12px;color:#202639;margin-top:6px}textarea{resize:vertical;min-height:76px;line-height:1.65}input::placeholder,textarea::placeholder{color:#7d8499}.field{margin:14px 0}.btn{border:1px solid #d4d7e5;background:white;color:#354263;border-radius:8px;padding:9px 14px;font-weight:600}.accent{background:#405ac4;color:white;border-color:#405ac4}.wide{width:100%;margin-top:13px}.small{font-size:12px;color:#606a80;line-height:1.6}.checks{display:flex;gap:20px;align-items:center}.checks label{font-weight:400}input[type=checkbox]{accent-color:#405ac4}.summary{background:#edeffa;border-color:#d7ddf3}.pair{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #d7dced}.pair span{color:#596379}.status{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}.file{max-width:100%;overflow-wrap:anywhere}.settings{max-width:730px}[hidden]{display:none!important}@media(max-width:770px){.layout{grid-template-columns:1fr}main{padding:20px}.brand{font-size:16px}header{gap:12px}.nav button{padding:0 6px}}
+:root{
+  --bg:#F4F1EA;--surface:#FFFFFF;--sunk:#FAF8F3;--line:#E3DED3;--line2:#D3CCBD;
+  --ink:#1E2433;--ink2:#3A4152;--muted:#6E7383;--faint:#9A9DA8;
+  --navy:#26355C;--navy2:#33467A;--navy-soft:#E3E8F3;--navy-tint:#F0F3F9;
+  --red:#B8452A;--red-soft:#F8E6DE;--amber:#8F6410;--amber-soft:#F6EBD3;
+  --radius:12px;--shadow:0 1px 2px rgba(30,36,51,.05),0 6px 24px rgba(30,36,51,.06);
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC","STSong","SimSun",serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:14px/1.6 "Microsoft YaHei UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+.app{display:flex;flex-direction:column;height:100%}
+header{display:flex;align-items:center;gap:28px;padding:0 32px;height:60px;background:var(--surface);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.5px}
+.brand i{width:26px;height:26px;border-radius:7px;background:var(--navy);display:grid;place-items:center;color:#fff;font-style:normal;font-family:var(--serif);font-size:15px}
+nav{display:flex;gap:4px;background:var(--sunk);border:1px solid var(--line);border-radius:10px;padding:3px}
+nav button{border:0;background:none;padding:5px 16px;border-radius:7px;cursor:pointer;color:var(--muted)}
+nav button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600}
+header .who{margin-left:auto;color:var(--muted);font-size:13px}
+main{flex:1;overflow:auto}
+.wrap{max-width:1040px;margin:0 auto;padding:32px 32px 64px}
+.hidden{display:none!important}
+
+/* 步骤条 */
+.steps{display:flex;gap:6px;margin-bottom:28px;counter-reset:s}
+.steps div{flex:1;display:flex;align-items:center;gap:8px;color:var(--faint);font-size:13px;padding-bottom:10px;border-bottom:2px solid var(--line)}
+.steps div::before{counter-increment:s;content:counter(s);width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;border:1px solid var(--line2)}
+.steps div.done{color:var(--muted);border-color:var(--navy-soft)}
+.steps div.done::before{content:"✓";background:var(--navy-soft);border-color:transparent;color:var(--navy)}
+.steps div.on{color:var(--ink);font-weight:600;border-color:var(--navy)}
+.steps div.on::before{background:var(--navy);color:#fff;border-color:transparent}
+
+h1{font-family:var(--serif);font-weight:700;font-size:28px;letter-spacing:.5px;margin:0 0 6px}
+h2{font-size:16px;margin:0 0 4px}
+.lead{color:var(--muted);margin:0 0 24px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:24px}
+.card+.card{margin-top:16px}
+.grid>.card{margin-top:0}
+.sub{color:var(--muted);font-size:13px;margin:0 0 16px}
+.grid{display:grid;grid-template-columns:1.35fr 1fr;gap:16px;align-items:start}
+label.f{display:block;font-size:13px;color:var(--ink2);font-weight:600;margin:0 0 6px}
+.field{margin-bottom:18px}
+.hint{font-size:12px;color:var(--faint);margin-top:6px}
+input[type=text],input[type=number],input[type=password],select,textarea{width:100%;border:1px solid var(--line2);background:var(--surface);border-radius:8px;padding:8px 11px;outline:none;transition:border .15s,box-shadow .15s}
+input:focus,select:focus,textarea:focus{border-color:var(--navy2);box-shadow:0 0 0 3px var(--navy-tint)}
+textarea{resize:vertical;line-height:1.7}
+.need{min-height:150px;font-size:15px;padding:14px 16px}
+.row{display:flex;gap:10px;align-items:center}
+.row>*{flex:1}
+.row .dash{flex:0;color:var(--faint)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line2);background:var(--surface);border-radius:9px;padding:8px 16px;cursor:pointer;white-space:nowrap;transition:background .15s,border .15s}
+.btn:hover{background:var(--sunk)}
+.btn.primary{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:600;padding:10px 22px}
+.btn.primary:hover{background:var(--navy2)}
+.btn.danger,.btn.link.danger{color:var(--red)}
+.btn.link{border:0;background:none;color:var(--navy);padding:8px 4px}
+.btn.link:hover{text-decoration:underline;background:none}
+.btn[disabled]{opacity:.55;cursor:default}
+.btn.busy::before{content:"";width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.actions{display:flex;gap:10px;align-items:center;margin-top:22px}
+.actions .spacer{flex:1}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{border:1px solid var(--line2);border-radius:999px;padding:5px 14px;cursor:pointer;background:var(--surface);user-select:none}
+.chip.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.inline-select{display:inline-flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+.inline-select select{width:auto;padding:5px 9px}
+
+/* 检索词 */
+.terms{display:flex;flex-direction:column;gap:8px}
+.term{display:flex;align-items:center;gap:8px}
+.term span{width:22px;color:var(--faint);font-size:12px;text-align:right}
+.term input{flex:1}
+.term button{border:0;background:none;color:var(--faint);cursor:pointer;font-size:18px;line-height:1;padding:4px 6px;border-radius:6px}
+.term button:hover{color:var(--red);background:var(--red-soft)}
+.estimate{background:var(--sunk);border:1px dashed var(--line2);border-radius:10px;padding:12px 14px;color:var(--ink2);font-size:13px}
+
+/* 运行 */
+.banner{border-radius:var(--radius);padding:16px 20px;margin-bottom:16px;display:flex;gap:14px;align-items:flex-start}
+.banner b{display:block;margin-bottom:2px}
+.banner.gate{background:var(--red-soft);border:1px solid #EFC9B9;color:#6E2A18}
+.banner.problem{background:var(--amber-soft);border:1px solid #E9D4A6;color:#5A3F08}
+.banner .icon{font-size:20px;line-height:1.2}
+.banner .actions{margin-top:12px}
+.pulse{animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.45}}
+.stage-title{display:flex;align-items:baseline;gap:12px;margin-bottom:4px}
+.stage-title h1{margin:0}
+.activity{color:var(--muted);min-height:22px;margin-bottom:22px}
+.meters{display:grid;gap:16px}
+.meter .top{display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px}
+.meter .top b{font-weight:600}
+.meter .top em{font-style:normal;color:var(--muted);font-variant-numeric:tabular-nums}
+.bar{height:6px;background:var(--sunk);border-radius:3px;overflow:hidden;border:1px solid var(--line)}
+.bar i{display:block;height:100%;background:var(--navy);border-radius:3px;transition:width .4s}
+.meter.idle{opacity:.45}
+.list{list-style:none;margin:0;padding:0}
+.list li{padding:11px 0;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:flex-start}
+.list li:last-child{border-bottom:0}
+.list .t{flex:1;min-width:0}
+.list .t a,.list .t div:first-child{color:var(--ink);text-decoration:none;font-weight:500;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list .t a:hover{color:var(--navy);text-decoration:underline}
+.list .m{color:var(--faint);font-size:12px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.empty{color:var(--faint);font-size:13px;padding:18px 0;text-align:center}
+.score{flex:0 0 auto;min-width:44px;text-align:center;border-radius:7px;padding:2px 0;font-weight:700;font-variant-numeric:tabular-nums;font-size:13px}
+.v-高度相关{background:var(--navy);color:#fff}
+.v-部分相关{background:var(--navy-soft);color:var(--navy)}
+.v-低相关{background:#EEEEEE;color:#777}
+.v-待人工审核{background:var(--red-soft);color:var(--red)}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:22px 0}
+.tile{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--sunk)}
+.tile b{display:block;font-size:26px;font-family:var(--serif);font-variant-numeric:tabular-nums}
+.tile span{color:var(--muted);font-size:13px}
+.tile.main{background:var(--navy);border-color:var(--navy);color:#fff}
+.tile.main span{color:#C9D2E8}
+.filebox{display:flex;align-items:center;gap:12px;background:var(--sunk);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13px;color:var(--ink2);word-break:break-all}
+.filebox .x{width:34px;height:34px;flex:0 0 auto;border-radius:8px;background:var(--navy);color:#fff;display:grid;place-items:center;font-weight:700;font-size:12px}
+
+/* 控制台 */
+.profiles{display:flex;flex-direction:column;gap:10px;margin-bottom:14px}
+.profile{display:flex;align-items:center;gap:14px;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.profile.active{border-color:var(--navy);background:var(--navy-tint)}
+.profile .t{flex:1;min-width:0}
+.profile .t b{font-weight:600}
+.profile .t div{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag{font-size:11px;border-radius:5px;padding:1px 7px;margin-left:8px;font-weight:600}
+.tag.def{background:var(--navy);color:#fff}
+.tag.warn{background:var(--red-soft);color:var(--red)}
+.editor{border:1px solid var(--line2);border-radius:10px;padding:18px;background:var(--sunk);margin-bottom:14px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;opacity:0;transition:.25s;pointer-events:none;max-width:70vw;box-shadow:0 8px 30px rgba(0,0,0,.2)}
+.toast.show{opacity:1;transform:translateX(-50%)}
+.toast.err{background:var(--red)}
 </style>
-<header><div class="brand"><span class="mark" aria-hidden="true">≡</span>知网文献检索</div><nav class="nav"><button class="active" id="workTab">研究检索</button><button id="settingsTab">服务与文件</button></nav></header>
-<main><div id="work"><h1>研究检索</h1><div class="layout"><div>
-<section><h2>研究主题</h2><input id="topic" aria-label="研究主题" placeholder="例如：短视频使用与农村老年人的社会参与"><div class="row spread field"><label for="queries">检索词组合</label><button class="btn" id="plan">生成检索词</button></div><textarea id="queries" placeholder="每行一组检索词，可直接填写或编辑"></textarea></section>
-<section><h2>筛选条件</h2><div class="grid"><label>起始年份<input id="start" type="number" value="1900"></label><label>截止年份<input id="end" type="number"></label><label>采集篇数上限<input id="limit" type="number" min="1" value="30"></label></div><div class="field"><label>期刊等级</label></div><div class="checks"><label><input type="checkbox" value="CSSCI"> CSSCI</label><label><input type="checkbox" value="北大核心"> 北大核心</label></div></section></div>
-<div><aside class="summary"><h2>本次检索</h2><div class="pair"><span>数据来源</span><b>中国知网</b></div><div class="pair"><span>筛选模型</span><b id="modelName">deepseek-flash</b></div><label class="field">导出格式<select id="format"><option value="xlsx">Excel 工作簿 (.xlsx)</option><option value="csv">CSV 表格 (.csv)</option></select></label><button class="btn accent wide" id="search">开始检索</button></aside><aside><h2>运行状态</h2><div role="status" class="status" id="status">等待开始</div><p class="small" id="count"></p><button hidden class="btn" id="resume">验证已完成，继续</button><button hidden class="btn file" id="open">打开结果表格</button></aside></div></div></div>
-<div id="settings" class="settings" hidden><h1>服务与文件</h1><section><h2>DeepSeek</h2><label>API Key<input type="password" autocomplete="off" id="key" placeholder="输入 API Key"></label><label class="field">模型<select id="model"></select></label><p class="small">研究主题和摘要将发送到 DeepSeek。密钥保存在当前用户的 Windows 凭据管理器中。</p></section><section><h2>文件位置</h2><label for="folder">结果文件夹</label><div class="row"><input id="folder"><button class="btn" data-pick="folder">浏览</button></div><label for="catalog" class="field">正式期刊目录 CSV</label><div class="row"><input id="catalog"><button class="btn" data-pick="catalog">浏览</button></div></section><button class="btn accent" id="saveSettings">保存设置</button> <span role="status" id="saved"></span></div></main>
+</head>
+<body>
+<div class="app">
+<header>
+  <div class="brand"><i>文</i>知网文献检索</div>
+  <nav><button id="navTask" class="on">任务</button><button id="navConsole">控制台</button></nav>
+  <div class="who" id="who"></div>
+</header>
+<main>
+<div class="wrap" id="taskView">
+  <div class="steps" id="steps"><div>写需求</div><div>定方案</div><div>采集</div><div>筛选</div><div>交付</div></div>
+
+  <!-- 1 写需求 -->
+  <section id="sNeed">
+    <h1>这次想研究什么？</h1>
+    <p class="lead">用一两句话说清研究问题。AI 会据此拆出检索词和筛选标准，你可以再改。</p>
+    <div class="card">
+      <textarea id="need" class="need" placeholder="例如：平台算法管理如何影响外卖骑手的劳动自主性，想找实证研究和理论综述。"></textarea>
+      <div class="actions">
+        <span class="inline-select">使用 <select id="needProfile"></select></span>
+        <span class="spacer"></span>
+        <button class="btn link" id="manual">自己填写检索词</button>
+        <button class="btn primary" id="genPlan">生成检索方案</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 定方案 -->
+  <section id="sPlan" class="hidden">
+    <h1>确认检索方案</h1>
+    <p class="lead" id="planNeed"></p>
+    <div class="grid">
+      <div class="card">
+        <h2>检索词</h2>
+        <p class="sub">每个词单独在知网检索，结果合并去重。篇数上限平均分给各个词。</p>
+        <div class="terms" id="terms"></div>
+        <button class="btn link" id="addTerm">＋ 添加检索词</button>
+        <div class="field" style="margin-top:14px">
+          <label class="f" for="criteria">筛选标准</label>
+          <textarea id="criteria" rows="4" placeholder="写清什么样的文献算相关、什么样的不算。AI 打分时会参照。"></textarea>
+        </div>
+      </div>
+      <div class="card">
+        <h2>检索条件</h2>
+        <p class="sub">默认值来自控制台，这里改只影响本次。</p>
+        <div class="field"><label class="f">发表年份</label>
+          <div class="row"><input type="number" id="start" placeholder="不限"><span class="dash">—</span><input type="number" id="end" placeholder="不限"></div></div>
+        <div class="field"><label class="f">来源类别</label><div class="chips" id="levels"></div><div class="hint">都不选表示不限，会包含学位论文、报纸等。</div></div>
+        <div class="field"><label class="f" for="limit">最多收录篇数</label><input type="number" id="limit" min="1" max="2000"></div>
+        <div class="field"><label class="f" for="planProfile">AI 配置</label><select id="planProfile"></select></div>
+        <div class="estimate" id="estimate"></div>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn" id="backNeed">返回修改需求</button>
+      <span class="spacer"></span>
+      <button class="btn primary" id="startTask">开始检索</button>
+    </div>
+  </section>
+
+  <!-- 3/4 运行 -->
+  <section id="sRun" class="hidden">
+    <div class="banner gate hidden" id="gate"><div class="icon pulse">●</div><div><b>知网要求人机验证</b>请在弹到最前面的 Edge 窗口里拖动滑块。完成后会自动继续，不用回来点按钮。</div></div>
+    <div class="banner problem hidden" id="problem"><div class="icon">!</div><div style="flex:1"><b>任务停下了</b><span id="problemText"></span>
+      <div class="actions"><button class="btn primary" id="retry">重试</button><button class="btn" id="finishNow">用已有结果完成</button><span class="spacer"></span><button class="btn link danger" id="discard">放弃这次任务</button></div></div></div>
+    <div class="grid">
+      <div class="card">
+        <div class="stage-title"><h1 id="stageName">采集中</h1></div>
+        <div class="activity" id="activity"></div>
+        <div class="meters">
+          <div class="meter" id="mCollect"><div class="top"><b>采集</b><em></em></div><div class="bar"><i></i></div></div>
+          <div class="meter" id="mScreen"><div class="top"><b>AI 筛选</b><em></em></div><div class="bar"><i></i></div></div>
+          <div class="meter" id="mEnrich"><div class="top"><b>补全高分摘要</b><em></em></div><div class="bar"><i></i></div></div>
+        </div>
+        <div class="actions"><span class="spacer"></span><button class="btn" id="skip"></button></div>
+      </div>
+      <div class="card">
+        <h2 id="feedTitle">刚采到的文献</h2>
+        <ul class="list" id="feed"></ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 交付 -->
+  <section id="sDone" class="hidden">
+    <h1>结果已生成</h1>
+    <p class="lead" id="doneNeed"></p>
+    <div class="card">
+      <div class="filebox"><div class="x">XLS</div><div style="flex:1" id="doneFile"></div><button class="btn" id="reveal">在文件夹中显示</button><button class="btn primary" id="openFile">打开</button></div>
+      <div class="tiles">
+        <div class="tile main"><b id="tHigh">0</b><span>高度相关</span></div>
+        <div class="tile"><b id="tMid">0</b><span>部分相关</span></div>
+        <div class="tile"><b id="tLow">0</b><span>低相关</span></div>
+        <div class="tile"><b id="tReview">0</b><span>待人工审核</span></div>
+      </div>
+      <h2>最值得先读</h2>
+      <ul class="list" id="top"></ul>
+    </div>
+    <div class="actions"><span class="spacer"></span><button class="btn primary" id="newTask">开始新任务</button></div>
+  </section>
+</div>
+
+<!-- 控制台 -->
+<div class="wrap hidden" id="consoleView">
+  <h1>控制台</h1>
+  <p class="lead">这里的设置每次任务都会用到。任务开始后再修改，只影响下一次任务。</p>
+  <div class="card">
+    <h2>AI 配置</h2>
+    <p class="sub">可以保存多套，标为“默认”的会在新任务里预先选中。密钥保存在 Windows 凭据管理器。</p>
+    <div class="profiles" id="profiles"></div>
+    <div class="editor hidden" id="editor">
+      <div class="two">
+        <div class="field"><label class="f" for="preset">服务商</label><select id="preset"><option>DeepSeek</option><option>通义千问</option><option>OpenAI</option><option>自定义</option></select></div>
+        <div class="field"><label class="f" for="pName">名称</label><input type="text" id="pName"></div>
+      </div>
+      <div class="field"><label class="f" for="pBase">服务地址</label><input type="text" id="pBase" placeholder="https://"></div>
+      <div class="field"><label class="f" for="pKey">密钥</label><input type="password" id="pKey" autocomplete="off"></div>
+      <div class="field"><label class="f" for="pModel">模型</label>
+        <div class="row"><input type="text" id="pModel" list="modelList"><button class="btn" id="fetchModels" style="flex:0">获取可用模型</button></div>
+        <datalist id="modelList"></datalist><div class="hint" id="modelHint">填好地址和密钥后，可以从服务商读取可用模型。</div></div>
+      <div class="actions" style="margin-top:4px"><button class="btn primary" id="saveProfile">保存配置</button><button class="btn" id="cancelProfile">取消</button></div>
+    </div>
+    <button class="btn" id="addProfile">＋ 新增配置</button>
+  </div>
+  <div class="card">
+    <h2>新任务默认值</h2>
+    <p class="sub">开始新任务时自动带上，单次可以改。</p>
+    <div class="two">
+      <div class="field"><label class="f" for="dSpan">发表年份</label><div class="row"><span style="flex:0;white-space:nowrap">近</span><input type="number" id="dSpan" min="0" max="100"><span style="flex:0;white-space:nowrap">年（0 为不限）</span></div></div>
+      <div class="field"><label class="f" for="dLimit">最多收录篇数</label><input type="number" id="dLimit" min="1" max="2000"></div>
+    </div>
+    <div class="field"><label class="f">来源类别</label><div class="chips" id="dLevels"></div></div>
+  </div>
+  <div class="card">
+    <h2>文件与节奏</h2>
+    <p class="sub">知网对访问很敏感。翻页间隔越短越容易触发验证，建议不低于 3 秒。</p>
+    <div class="field"><label class="f" for="folder">结果文件夹</label><div class="row"><input type="text" id="folder"><button class="btn" id="pick" style="flex:0">选择</button></div></div>
+    <div class="field"><label class="f">翻页间隔</label><div class="row"><input type="number" id="pMin" min="1"><span class="dash">—</span><input type="number" id="pMax" min="1"><span style="flex:0;white-space:nowrap">秒，随机取值</span></div></div>
+    <div class="actions"><button class="btn primary" id="saveGeneral">保存</button></div>
+  </div>
+</div>
+</main>
+</div>
+<div class="toast" id="toast"></div>
 <script>
+const KEY="__DESKTOP_KEY__";
 const $=id=>document.getElementById(id);
-function tab(settings){$('settings').hidden=!settings;$('work').hidden=settings;$('settingsTab').classList.toggle('active',settings);$('workTab').classList.toggle('active',!settings)}
-$('workTab').onclick=()=>tab(false);$('settingsTab').onclick=()=>tab(true);
-$('model').oninput=()=>$('modelName').textContent=$('model').value;
-function busy(value){$('plan').disabled=$('search').disabled=value}
-function inputs(){let data={};for(const key of ['topic','queries','start','end','limit','format','key','model','folder','catalog'])data[key]=$(key).value;data.levels=[...document.querySelectorAll('input:checked')].map(e=>e.value);return data}
-async function run(action){busy(true);try{await desktop(action,inputs());$('status').textContent=action==='plan'?'正在生成检索词…':'正在打开知网…';if(action==='search'){$('count').textContent='';$('open').hidden=true}}catch(err){$('status').textContent=err.message;busy(false)}}
-$('plan').onclick=()=>run('plan');$('search').onclick=()=>run('search');
-$('resume').onclick=async()=>{await desktop('resume');$('resume').hidden=true;$('status').textContent='正在继续检索…'};
-$('open').onclick=()=>desktop('open').catch(e=>$('status').textContent=e.message);
-for(const btn of document.querySelectorAll('[data-pick]'))btn.onclick=async()=>{const id=btn.dataset.pick;const p=await desktop(id);if(p)$(id).value=p};
-async function poll(){try{for(const {kind,value} of await desktop('events')){if(kind==='done'){busy(false);$('resume').hidden=true}if(kind==='queries')$('queries').value=value;if(kind==='file'){$('open').hidden=false;$('open').title=value}if(kind==='count')$('count').textContent='已保存 '+value+' 篇';if(kind==='pause')$('resume').hidden=false;if(kind==='pause'||kind==='status')$('status').textContent=value}}finally{setTimeout(poll,350)}}
-$('saveSettings').onclick=async()=>{try{await desktop('settings',inputs());if($('key').value){$('key').value='';$('key').placeholder='已保存 API Key'}$('saved').textContent='设置已保存'}catch(e){$('saved').textContent=e.message}};
-async function init(){if(!window.desktop)return;const data=await desktop('init');for(const k of ['end','folder','catalog'])$(k).value=data[k];for(const name of data.models)$('model').add(new Option(name,name));$('model').value=data.model;$('modelName').textContent=data.model;if(data.savedKey)$('key').placeholder='已保存 API Key';else if(data.envKey)$('key').placeholder='已读取环境变量中的 API Key';poll()}init();
-</script></html>
+const LEVELS=["CSSCI","北大核心"];
+const PRESETS={DeepSeek:["https://api.deepseek.com","deepseek-flash"],通义千问:["https://dashscope.aliyuncs.com/compatible-mode/v1","qwen-plus"],OpenAI:["https://api.openai.com/v1","gpt-4o-mini"],自定义:["",""]};
+let C=null, S=null, draft=null, editing=null, planSeq=0, view="task";
+
+async function call(Action,Data){return window.desktopCall({Token:KEY,Action,Data:Data||null})}
+function toast(msg,err){const t=$("toast");t.textContent=msg;t.className="toast show"+(err?" err":"");clearTimeout(t._h);t._h=setTimeout(()=>t.className="toast",err?5200:2400)}
+async function act(btn,fn){if(btn){btn.disabled=true;btn.classList.add("busy")}try{return await fn()}catch(e){toast(String(e.message||e),true)}finally{if(btn){btn.disabled=false;btn.classList.remove("busy")}}}
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const num=el=>{const v=parseInt(el.value,10);return isNaN(v)?0:v};
+
+function chips(box,selected,onChange){box.innerHTML="";for(const l of LEVELS){const c=document.createElement("span");c.className="chip"+(selected.includes(l)?" on":"");c.textContent=l;c.dataset.v=l;c.onclick=()=>{c.classList.toggle("on");onChange&&onChange()};box.append(c)}}
+const chosen=box=>[...box.querySelectorAll(".chip.on")].map(c=>c.dataset.v);
+
+function profileOptions(sel,value){sel.innerHTML=C.Profiles.length?C.Profiles.map(p=>`<option value="${esc(p.ID)}">${esc(p.Name)} · ${esc(p.Model)}${p.HasKey?"":"（缺密钥）"}</option>`).join(""):`<option value="">请先到控制台添加 AI 配置</option>`;sel.value=value||C.Active||(C.Profiles[0]?.ID??"")}
+
+/* ---------- 视图切换 ---------- */
+function show(v){view=v;$("taskView").classList.toggle("hidden",v!=="task");$("consoleView").classList.toggle("hidden",v!=="console");$("navTask").classList.toggle("on",v==="task");$("navConsole").classList.toggle("on",v==="console");if(v==="console")renderConsole()}
+$("navTask").onclick=()=>show("task");$("navConsole").onclick=()=>show("console");
+
+function setStep(n){[...$("steps").children].forEach((d,i)=>{d.className=i<n?"done":i===n?"on":""})}
+function section(id){for(const s of["sNeed","sPlan","sRun","sDone"])$(s).classList.toggle("hidden",s!==id)}
+
+/* ---------- 1 写需求 ---------- */
+$("genPlan").onclick=()=>act($("genPlan"),async()=>{await call("plan",{Need:$("need").value,ID:$("needProfile").value});planSeq=-1;poll()});
+$("manual").onclick=()=>{if(!$("need").value.trim())return toast("先写一句研究需求，AI 筛选时要用",true);openPlan([], "")};
+
+function newDraft(queries,criteria){const d=C.Defaults,y=C.Year;return{Need:$("need").value.trim(),Queries:queries.length?queries:[""],Criteria:criteria,Start:d.Span?y-d.Span+1:0,End:d.Span?y:0,Limit:d.Limit,Levels:[...d.Levels],ID:$("needProfile").value}}
+function openPlan(q,c){draft=newDraft(q,c);renderPlan();section("sPlan");setStep(1)}
+
+/* ---------- 2 定方案 ---------- */
+function renderTerms(){const box=$("terms");box.innerHTML="";draft.Queries.forEach((q,i)=>{const r=document.createElement("div");r.className="term";r.innerHTML=`<span>${i+1}</span><input type="text" value="${esc(q)}" placeholder="例如：平台劳动 算法控制"><button title="删除">×</button>`;const inp=r.querySelector("input");inp.oninput=()=>{draft.Queries[i]=inp.value;estimate()};r.querySelector("button").onclick=()=>{draft.Queries.splice(i,1);if(!draft.Queries.length)draft.Queries=[""];renderTerms();estimate()};box.append(r)})}
+function renderPlan(){$("planNeed").textContent="研究需求："+draft.Need;renderTerms();$("criteria").value=draft.Criteria;$("start").value=draft.Start||"";$("end").value=draft.End||"";$("limit").value=draft.Limit;chips($("levels"),draft.Levels,estimate);profileOptions($("planProfile"),draft.ID);estimate()}
+function readPlan(){draft.Criteria=$("criteria").value;draft.Start=num($("start"));draft.End=num($("end"));draft.Limit=num($("limit"));draft.Levels=chosen($("levels"));draft.ID=$("planProfile").value;return draft}
+function estimate(){const q=draft.Queries.filter(s=>s.trim()).length||1,limit=num($("limit"))||0,quota=Math.ceil(limit/q),pages=q*Math.max(1,Math.ceil(quota/50));const avg=(C.Pace.Min+C.Pace.Max)/2+4;const mins=Math.max(1,Math.round(pages*avg/60));$("estimate").innerHTML=`预计在知网翻 <b>${pages}</b> 页左右，采集约 <b>${mins}</b> 分钟，之后 AI 筛选和补全高分摘要还需几分钟。遇到验证时需要你在 Edge 里滑一下。`}
+["start","end","limit"].forEach(id=>$(id).addEventListener("input",estimate));
+$("addTerm").onclick=()=>{draft.Queries.push("");renderTerms();$("terms").lastChild.querySelector("input").focus()};
+$("backNeed").onclick=()=>{section("sNeed");setStep(0)};
+$("startTask").onclick=()=>act($("startTask"),async()=>{const d=readPlan();await call("start",{Plan:{Need:d.Need,Criteria:d.Criteria,Queries:d.Queries,Start:d.Start,End:d.End,Limit:d.Limit,Levels:d.Levels},ID:d.ID});await poll()});
+
+/* ---------- 运行与交付 ---------- */
+const STAGE={collect:["采集中","停止采集，开始筛选"],screen:["AI 筛选中","停止筛选，直接导出"],enrich:["补全高分摘要","跳过补全，直接导出"],export:["正在写入结果文件",""],done:["已完成",""]};
+function meter(id,done,total,active,text){const m=$(id);m.classList.toggle("idle",!active&&!done);m.querySelector("em").textContent=text??(total?`${done} / ${total}`:"—");m.querySelector("i").style.width=(total?Math.min(100,done/total*100):0)+"%"}
+function item(b,withScore){const score=withScore?`<span class="score v-${esc(b.Verdict)}">${b.Verdict==="待人工审核"?"待审":b.Score}</span>`:"";const title=b.Link?`<a href="#" data-link="${esc(b.Link)}">${esc(b.Title)}</a>`:`<div>${esc(b.Title)}</div>`;const meta=[b.Journal,b.Year||""].filter(Boolean).join(" · ")+(withScore&&b.Reason?" — "+b.Reason:"");return`<li>${score}<div class="t">${title}<div class="m" title="${esc(meta)}">${esc(meta)}</div></div></li>`}
+function renderRun(){const t=S.Task,L=S.Live,st=STAGE[t.Stage]||STAGE.collect;
+  $("gate").classList.toggle("hidden",!L.Gate);
+  $("problem").classList.toggle("hidden",!L.Problem||L.Running);$("problemText").textContent=L.Problem||"";
+  $("retry").textContent=L.Problem&&L.Problem.startsWith("上次的任务")?"接着做":"重试";
+  $("stageName").textContent=L.Running?st[0]:(L.Problem?"已暂停":st[0]);
+  $("activity").textContent=L.Running?(L.Skipping?"正在结束这一步…":L.Activity):"";
+  const order=["collect","screen","enrich","export","done"],k=order.indexOf(t.Stage);
+  meter("mCollect",t.Collected,k>0?Math.max(t.Collected,1):t.Plan.Limit,k===0,k>0?`${t.Collected} 篇`:`${t.Collected} / ${t.Plan.Limit}`);
+  meter("mScreen",t.Checked,t.ToCheck,k===1);
+  meter("mEnrich",t.Enriched,t.ToEnrich,k===2,k<2?"—":t.ToEnrich?`${t.Enriched} / ${t.ToEnrich}`:"无需补全");
+  const sk=$("skip");sk.textContent=st[1];sk.classList.toggle("hidden",!st[1]||!L.Running||L.Skipping);
+  const ranked=k>=1&&t.Top?.length;$("feedTitle").textContent=ranked?"目前得分最高":"刚采到的文献";
+  const items=ranked?t.Top:t.Recent;$("feed").innerHTML=items?.length?items.map(b=>item(b,ranked)).join(""):`<li class="empty">还没有文献</li>`;
+  setStep(k===0?2:3)}
+function renderDone(){const t=S.Task;$("doneNeed").textContent="研究需求："+t.Plan.Need;$("doneFile").textContent=t.File;$("tHigh").textContent=t.High;$("tMid").textContent=t.Mid;$("tLow").textContent=t.Low;$("tReview").textContent=t.Review;$("top").innerHTML=t.Top?.length?t.Top.map(b=>item(b,true)).join(""):`<li class="empty">没有打分成功的文献，请在文件里人工审核</li>`;setStep(4)}
+document.addEventListener("click",e=>{const a=e.target.closest("[data-link]");if(a){e.preventDefault();call("link",{Folder:a.dataset.link}).catch(()=>{})}});
+$("skip").onclick=()=>act($("skip"),()=>call("skip"));
+$("retry").onclick=()=>act($("retry"),()=>call("resume"));
+$("finishNow").onclick=()=>act($("finishNow"),()=>call("skip"));
+$("discard").onclick=()=>{if(confirm("放弃后任务记录会删除，已生成的结果文件保留。确定吗？"))act($("discard"),async()=>{await call("discard");await poll()})};
+$("openFile").onclick=()=>act(null,()=>call("open"));
+$("reveal").onclick=()=>act(null,()=>call("reveal"));
+$("newTask").onclick=()=>act($("newTask"),async()=>{await call("discard");$("need").value="";draft=null;await poll()});
+
+/* ---------- 状态轮询 ---------- */
+let timer=null;
+async function poll(){clearTimeout(timer);try{S=await call("state");render()}catch(e){}timer=setTimeout(poll,S&&(S.Live.Running||S.Planning.Busy)?700:2000)}
+function render(){
+  const P=S.Planning;$("genPlan").disabled=P.Busy;$("genPlan").classList.toggle("busy",P.Busy);$("genPlan").textContent=P.Busy?"正在生成…":"生成检索方案";
+  if(!P.Busy&&P.Seq&&P.Seq!==planSeq&&planSeq===-1){planSeq=P.Seq;if(P.Error)toast(P.Error,true);else openPlan(P.Queries,P.Criteria)}
+
+  const t=S.Task;$("who").textContent=t?`${t.Profile}`:"";
+  if(t&&t.Stage==="done"&&!S.Live.Running){section("sDone");renderDone()}
+  else if(t){section("sRun");renderRun()}
+  else if(!$("sRun").classList.contains("hidden")||!$("sDone").classList.contains("hidden")){draft=null;section("sNeed");setStep(0)}
+}
+
+/* ---------- 控制台 ---------- */
+function renderConsole(){
+  const box=$("profiles");box.innerHTML=C.Profiles.length?"":`<div class="empty">还没有 AI 配置。新增一套才能生成检索方案和筛选文献。</div>`;
+  for(const p of C.Profiles){const d=document.createElement("div");d.className="profile"+(p.ID===C.Active?" active":"");
+    d.innerHTML=`<div class="t"><b>${esc(p.Name)}</b>${p.ID===C.Active?'<span class="tag def">默认</span>':""}${p.HasKey?"":'<span class="tag warn">缺密钥</span>'}<div>${esc(p.Model)} · ${esc(p.Base)}</div></div>${p.ID===C.Active?"":'<button class="btn" data-a="active">设为默认</button>'}<button class="btn" data-a="edit">编辑</button><button class="btn danger" data-a="del">删除</button>`;
+    d.querySelectorAll("button").forEach(b=>b.onclick=()=>{const a=b.dataset.a;
+      if(a==="edit")openEditor(p);
+      if(a==="active")act(b,async()=>{C=await call("profile-active",{ID:p.ID});syncConsole()});
+      if(a==="del"&&confirm(`删除配置「${p.Name}」？它的密钥也会一并删除。`))act(b,async()=>{C=await call("profile-delete",{ID:p.ID});syncConsole();toast("已删除")})});
+    box.append(d)}
+  $("dSpan").value=C.Defaults.Span;$("dLimit").value=C.Defaults.Limit;chips($("dLevels"),C.Defaults.Levels||[]);
+  $("folder").value=C.Folder;$("pMin").value=C.Pace.Min;$("pMax").value=C.Pace.Max}
+function syncConsole(){renderConsole();profileOptions($("needProfile"));if(draft)profileOptions($("planProfile"),draft.ID)}
+function presetOf(base){for(const[k,v]of Object.entries(PRESETS))if(v[0]&&v[0]===base)return k;return"自定义"}
+function openEditor(p){editing=p||{ID:"",Name:"DeepSeek",Base:PRESETS.DeepSeek[0],Model:PRESETS.DeepSeek[1],HasKey:false};
+  $("preset").value=presetOf(editing.Base);$("pName").value=editing.Name;$("pBase").value=editing.Base;$("pModel").value=editing.Model;$("pKey").value="";
+  $("pKey").placeholder=editing.HasKey?"已保存，留空表示不修改":"粘贴服务商提供的 API Key";$("modelList").innerHTML="";$("modelHint").textContent="填好地址和密钥后，可以从服务商读取可用模型。";
+  $("editor").classList.remove("hidden");$("addProfile").classList.add("hidden");$("pName").focus()}
+function closeEditor(){editing=null;$("editor").classList.add("hidden");$("addProfile").classList.remove("hidden")}
+$("preset").onchange=()=>{const v=PRESETS[$("preset").value];if($("preset").value!=="自定义"){$("pBase").value=v[0];$("pModel").value=v[1];if(!editing.ID||Object.keys(PRESETS).includes($("pName").value))$("pName").value=$("preset").value}};
+$("addProfile").onclick=()=>openEditor(null);$("cancelProfile").onclick=closeEditor;
+const editorProfile=()=>({ID:editing.ID,Name:$("pName").value,Base:$("pBase").value,Model:$("pModel").value});
+$("fetchModels").onclick=()=>act($("fetchModels"),async()=>{const list=await call("models",{Profile:editorProfile(),Key:$("pKey").value});$("modelList").innerHTML=list.map(m=>`<option value="${esc(m)}">`).join("");$("modelHint").textContent=list.length?`可用模型：${list.join("、")}`:"服务商没有返回模型列表，请手动填写。";if(list.length&&!list.includes($("pModel").value))$("pModel").value=list[0]});
+$("saveProfile").onclick=()=>act($("saveProfile"),async()=>{C=await call("profile-save",{Profile:editorProfile(),Key:$("pKey").value});closeEditor();syncConsole();toast("配置已保存")});
+$("pick").onclick=()=>act($("pick"),async()=>{const f=await call("pick-folder");if(f)$("folder").value=f});
+$("saveGeneral").onclick=()=>act($("saveGeneral"),async()=>{C=await call("general",{Folder:$("folder").value,Pace:{Min:num($("pMin")),Max:num($("pMax"))},Defaults:{Span:num($("dSpan")),Limit:num($("dLimit")),Levels:chosen($("dLevels"))}});syncConsole();toast("已保存，下一次任务生效")});
+
+(async()=>{const b=await call("boot");C=b.Console;if(b.Notice)toast(b.Notice,true);profileOptions($("needProfile"));if(!C.Profiles.length){show("console");openEditor(null)}await poll()})();
+</script>
+</body>
+</html>
+
+
+
