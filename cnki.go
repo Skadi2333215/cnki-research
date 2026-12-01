@@ -104,6 +104,7 @@ func transient(err error) bool {
 }
 
 func (e *Edge) browserLost(err error) error {
+	debugLog("edge error: %v (ctx: %v)", err, e.ctx.Err())
 	if e.ctx.Err() != nil {
 		return errors.New("知网的 Edge 窗口被关掉了，点重试会重新打开")
 	}
