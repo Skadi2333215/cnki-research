@@ -32,6 +32,12 @@ EXE 可以放在下载文件夹或其他本机目录。结果默认保存到 Win
 
 任务每推进一步都写入任务记录。出错时任务停下，可以选“重试”或“用已有结果完成”。程序意外关闭后重新打开，会提示接着做上次的任务。错误详情记在 `%APPDATA%\CNKIResearch\error.log`。
 
+## 项目结构
+
+- `app/` 存放 Go 源码、测试和 Windows 编译用图标。
+- `app/assets/` 存放软件界面和 Logo。
+- `dist/` 存放本地构建的 Windows 程序。
+
 ## 构建和测试
 
 ~~~powershell
@@ -39,5 +45,5 @@ go test ./...
 $env:CNKI_EDGE_TEST=1; go test -count=1 ./...   # 用本地仿造的知网页面跑完整流程和界面
 $env:CNKI_LIVE=1; go test -count=1 -run TestLiveCNKI -v ./...   # 真实知网 + 控制台默认 AI 配置
 New-Item -ItemType Directory -Force dist | Out-Null
-go build -trimpath -ldflags="-s -w -H=windowsgui" -o "dist/知网文献检索.exe" .
+go build -trimpath -ldflags="-s -w -H=windowsgui" -o "dist/知网文献检索.exe" ./app
 ~~~

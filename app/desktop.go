@@ -22,14 +22,14 @@ import (
 	webview "github.com/jchv/go-webview2"
 )
 
-//go:embed ui.html
+//go:embed assets/ui.html
 var ui string
 
-//go:embed logo.png
+//go:embed assets/logo.png
 var logoPNG []byte
 
-//go:generate go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico logo.ico -o logo_windows_amd64.syso
-//go:generate go run github.com/akavel/rsrc@v0.10.2 -arch arm64 -ico logo.ico -o logo_windows_arm64.syso
+//go:generate go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico assets/logo.ico -o logo_windows_amd64.syso
+//go:generate go run github.com/akavel/rsrc@v0.10.2 -arch arm64 -ico assets/logo.ico -o logo_windows_arm64.syso
 
 // Windows 图标组的资源 ID，由 rsrc 生成。
 const appIconID = 1
