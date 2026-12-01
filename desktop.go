@@ -1,0 +1,371 @@
+package main
+
+// 桌面外壳：主窗口、界面桥接和程序入口。
+
+import (
+	"context"
+	_ "embed"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime/debug"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	webview "github.com/jchv/go-webview2"
+)
+
+//go:embed ui.html
+var ui string
+
+//go:embed logo.png
+var logoPNG []byte
+
+//go:generate go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico logo.ico -o logo_windows_amd64.syso
+
+// Windows 图标组的资源 ID，由 rsrc 生成。
+const appIconID = 1
+
+func desktopHTML(key string) string {
+	logo := "data:image/png;base64," + base64.StdEncoding.EncodeToString(logoPNG)
+	return strings.NewReplacer("__DESKTOP_KEY__", key, "__APP_LOGO__", logo).Replace(ui)
+}
+
+type App struct {
+	mu      sync.Mutex
+	console Console
+	notice  string // 启动时要告诉用户的事
+	runner  Runner
+	plan    Planning
+}
+
+// Planning 是“生成检索方案”的进度，它属于任务开始前的草稿阶段。
+type Planning struct {
+	Busy     bool
+	Error    string
+	Queries  []string
+	Criteria string
+	Seq      int
+}
+
+type Input struct {
+	Plan     Plan
+	Profile  Profile
+	Key      string
+	ID       string
+	Need     string
+	Folder   string
+	Pace     Pace
+	Defaults Defaults
+}
+
+type ConsoleView struct {
+	Profiles []ProfileView
+	Active   string
+	Folder   string
+	Pace     Pace
+	Defaults Defaults
+	Year     int
+}
+
+func (a *App) consoleView() ConsoleView {
+	c := a.console
+	return ConsoleView{c.views(), c.Active, c.Folder, c.Pace, c.Defaults, time.Now().Year()}
+}
+
+type StateView struct {
+	Live     Live
+	Task     *Summary
+	Planning Planning
+}
+
+func (a *App) state() StateView {
+	r := &a.runner
+	r.mu.Lock()
+	v := StateView{Live: r.live}
+	if r.task != nil {
+		s := r.task.summary()
+		v.Task = &s
+	}
+	r.mu.Unlock()
+	a.mu.Lock()
+	v.Planning = a.plan
+	a.mu.Unlock()
+	return v
+}
+
+func (a *App) aiFor(id string) (*AI, error) {
+	a.mu.Lock()
+	p, ok := a.console.profile(id)
+	a.mu.Unlock()
+	if !ok {
+		return nil, errors.New("请先在控制台添加 AI 配置")
+	}
+	return newAI(p, secret(p)), nil
+}
+
+func (a *App) startPlanning(need, id string) error {
+	need = strings.TrimSpace(need)
+	if need == "" {
+		return errors.New("请先写下研究需求")
+	}
+	ai, err := a.aiFor(id)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	if a.plan.Busy {
+		a.mu.Unlock()
+		return nil
+	}
+	a.plan = Planning{Busy: true, Seq: a.plan.Seq + 1}
+	seq := a.plan.Seq
+	a.mu.Unlock()
+	go func() {
+		defer recoverTo(func(msg string) { a.mu.Lock(); a.plan = Planning{Error: msg, Seq: seq}; a.mu.Unlock() })
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer cancel()
+		qs, criteria, err := ai.plan(ctx, need)
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.plan = Planning{Queries: qs, Criteria: criteria, Seq: seq}
+		if err != nil {
+			a.plan.Error = err.Error()
+		}
+	}()
+	return nil
+}
+
+func (a *App) startTask(in Input) error {
+	plan, err := cleanPlan(in.Plan)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	c := a.console
+	a.mu.Unlock()
+	p, ok := c.profile(in.ID)
+	if !ok {
+		return errors.New("请选择 AI 配置")
+	}
+	key := secret(p)
+	if key == "" {
+		return errors.New("这套 AI 配置还没有密钥，请到控制台填写")
+	}
+	if err := os.MkdirAll(c.Folder, 0o755); err != nil {
+		return fmt.Errorf("结果文件夹建不了：%v", err)
+	}
+	t := &Task{ID: token(), Created: time.Now(), Plan: plan, Profile: p, Pace: c.Pace, File: resultFile(c.Folder, plan.Need), Stage: stageCollect}
+	if err := t.save(); err != nil {
+		return fmt.Errorf("任务记录写不进去：%v", err)
+	}
+	return a.runner.begin(t, key)
+}
+
+func (a *App) handle(action string, in Input) (any, error) {
+	switch action {
+	case "boot":
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		n := a.notice
+		a.notice = ""
+		return map[string]any{"Console": a.consoleView(), "Notice": n}, nil
+	case "state":
+		return a.state(), nil
+	case "plan":
+		return nil, a.startPlanning(in.Need, in.ID)
+	case "start":
+		return nil, a.startTask(in)
+	case "resume":
+		r := &a.runner
+		r.mu.Lock()
+		t := r.task
+		r.mu.Unlock()
+		if t == nil {
+			return nil, errors.New("没有进行中的任务")
+		}
+		if r.ai == nil {
+			r.ai = newAI(t.Profile, secret(t.Profile))
+		}
+		return nil, r.retry()
+	case "skip":
+		return nil, a.runner.skipStage()
+	case "discard":
+		return nil, a.runner.discard()
+	case "open", "reveal":
+		a.runner.mu.Lock()
+		var file string
+		if a.runner.task != nil {
+			file = a.runner.task.File
+		}
+		a.runner.mu.Unlock()
+		if in.Folder != "" {
+			file = in.Folder
+		}
+		if _, err := os.Stat(file); file == "" || err != nil {
+			return nil, errors.New("结果文件还没有生成")
+		}
+		if action == "reveal" {
+			return nil, exec.Command("explorer.exe", "/select,", file).Start()
+		}
+		return nil, exec.Command("explorer.exe", file).Start()
+	case "link":
+		u, err := url.Parse(in.Folder)
+		if err != nil || u.Scheme != "https" || !strings.HasSuffix(u.Hostname(), "cnki.net") {
+			return nil, errors.New("只能打开知网链接")
+		}
+		return nil, exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", u.String()).Start()
+	case "pick-folder":
+		return pickFolder()
+	case "models":
+		p, err := cleanProfile(in.Profile)
+		if err != nil && (p.Base == "" || !validBase(p.Base)) {
+			return nil, errors.New("请先填写以 https:// 开头的服务地址")
+		}
+		key := strings.TrimSpace(in.Key)
+		if key == "" {
+			a.mu.Lock()
+			old, ok := a.console.profile(in.Profile.ID)
+			a.mu.Unlock()
+			if ok && old.Base == p.Base {
+				key = secret(old)
+			}
+		}
+		if key == "" {
+			return nil, errors.New("请先输入密钥")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		return newAI(p, key).models(ctx)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c := a.console
+	c.Profiles = append([]Profile(nil), c.Profiles...)
+	var err error
+	switch action {
+	case "profile-save":
+		err = c.putProfile(in.Profile, in.Key)
+	case "profile-delete":
+		err = c.deleteProfile(in.ID)
+	case "profile-active":
+		err = c.setActive(in.ID)
+	case "general":
+		err = c.setGeneral(in.Folder, in.Pace, in.Defaults)
+	default:
+		return nil, errors.New("未知操作")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err = saveConsole(c); err != nil {
+		return nil, fmt.Errorf("控制台设置保存失败：%v", err)
+	}
+	a.console = c
+	return a.consoleView(), nil
+}
+
+type call struct {
+	Token, Action string
+	Data          json.RawMessage
+}
+
+func (a *App) bridge(secretToken string) func(call) (any, error) {
+	return func(c call) (out any, err error) {
+		defer recoverTo(func(msg string) { err = errors.New(msg) })
+		if c.Token != secretToken {
+			return nil, errors.New("页面来源无效")
+		}
+		var in Input
+		if len(c.Data) > 0 && string(c.Data) != "null" {
+			if err := json.Unmarshal(c.Data, &in); err != nil {
+				return nil, errors.New("界面传来的数据不完整")
+			}
+		}
+		return a.handle(c.Action, in)
+	}
+}
+
+func newApp() *App {
+	c, err := loadConsole()
+	a := &App{console: c}
+	if err != nil {
+		a.notice = err.Error()
+	}
+	if t := loadTask(); t != nil {
+		a.runner.task = t
+		a.runner.live = Live{Problem: "上次的任务还没做完，可以接着做，也可以放弃。"}
+	}
+	return a
+}
+
+// ---- 防崩溃 ----
+
+func logCrash(v any) {
+	os.MkdirAll(dataDir, 0o755)
+	f, err := os.OpenFile(filepath.Join(dataDir, "error.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s %v\n%s\n", time.Now().Format(time.DateTime), v, debug.Stack())
+}
+
+func debugLog(format string, args ...any) {
+	os.MkdirAll(dataDir, 0o755)
+	f, err := os.OpenFile(filepath.Join(dataDir, "error.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s %s\n", time.Now().Format(time.DateTime), fmt.Sprintf(format, args...))
+}
+
+func recoverTo(report func(string)) {
+	if v := recover(); v != nil {
+		logCrash(v)
+		report(fmt.Sprintf("程序内部出错：%v（详情已写入 %s）", v, filepath.Join(dataDir, "error.log")))
+	}
+}
+
+func alert(msg string) {
+	m, _ := syscall.UTF16PtrFromString(msg)
+	t, _ := syscall.UTF16PtrFromString("知网文献检索")
+	showError(m, t)
+}
+
+func main() {
+	defer func() {
+		if v := recover(); v != nil {
+			logCrash(v)
+			alert(fmt.Sprintf("程序意外退出：%v\n已采到的结果保存在任务记录里，重新打开程序可以接着做。", v))
+		}
+	}()
+	cache, _ := os.UserCacheDir()
+	w := webview.NewWithOptions(webview.WebViewOptions{
+		AutoFocus:     true,
+		DataPath:      filepath.Join(cache, "CNKIResearch", "WebView2"),
+		WindowOptions: webview.WindowOptions{Title: "知网文献检索", Width: 1240, Height: 860, Center: true, IconId: appIconID},
+	})
+	if w == nil {
+		alert("无法创建主窗口，请安装 Microsoft Edge WebView2 运行时。")
+		return
+	}
+	defer w.Destroy()
+	app := newApp()
+	defer app.runner.shutdown()
+	key := token()
+	if err := w.Bind("desktopCall", app.bridge(key)); err != nil {
+		alert(err.Error())
+		return
+	}
+	w.SetHtml(desktopHTML(key))
+	w.Run()
+}

@@ -1,0 +1,33 @@
+# 知网文献检索
+
+从 [GitHub Releases](https://github.com/Skadi2333215/cnki-research/releases/latest) 下载 Windows 版，双击 EXE 启动。需要本机装有 Microsoft Edge 和 WebView2 运行时。
+
+## 两个入口
+
+**控制台**只用设置一次，以后每次任务都会用到：
+- AI 配置：可以存多套（DeepSeek、通义千问、OpenAI 或自定义兼容服务），一套设为默认。请在软件控制台填写自己的 API Key。密钥保存在本机 Windows 凭据管理器，程序通过 HTTPS 向选定的 AI 服务发送密钥。
+- 新任务默认值：近几年、来源类别、最多收录篇数。
+- 结果文件夹和翻页间隔（默认 2–6 秒）。
+
+**任务**是一次研究检索，分五步：
+1. 写需求：用一两句话写研究问题，AI 拆出检索词和筛选标准。
+2. 定方案：改检索词、年份、来源类别、篇数。
+3. 采集：程序打开 Edge，在知网列表页每页读 50 篇。遇到人机验证，窗口会弹到最前，你滑完程序自动继续。
+4. 筛选：AI 按研究需求给每篇打 0–100 分并写一句理由，60 分以上的文献再打开详情页补全摘要。没有摘要或 AI 调用失败的标为“待人工审核”。
+5. 交付：生成一个 Excel 文件，含“最终筛选结果”“采集结果”“检索说明”三张表。
+
+任务开始时会复制控制台的设置，中途修改控制台只影响下一次任务。
+
+## 出错和中断
+
+任务每推进一步都写入任务记录。出错时任务停下，可以选“重试”或“用已有结果完成”。程序意外关闭后重新打开，会提示接着做上次的任务。错误详情记在 `%APPDATA%\CNKIResearch\error.log`。
+
+## 构建和测试
+
+~~~powershell
+go test ./...
+$env:CNKI_EDGE_TEST=1; go test -count=1 ./...   # 用本地仿造的知网页面跑完整流程和界面
+$env:CNKI_LIVE=1; go test -count=1 -run TestLiveCNKI -v ./...   # 真实知网 + 控制台默认 AI 配置
+New-Item -ItemType Directory -Force dist | Out-Null
+go build -trimpath -ldflags="-s -w -H=windowsgui" -o "dist/知网文献检索.exe" .
+~~~
