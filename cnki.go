@@ -16,6 +16,7 @@ import (
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/page"
 	cd "github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/remote"
 )
 
 var searchURL = "https://kns.cnki.net/kns8s/defaultresult/index?kw="
@@ -53,11 +54,13 @@ func openEdge(gate func(bool), stop func() bool) (*Edge, error) {
 	alloc, a := cd.NewExecAllocator(context.Background(), append([]cd.ExecAllocatorOption{
 		cd.ExecPath(exe), cd.NoFirstRun, cd.NoDefaultBrowserCheck,
 		cd.UserDataDir(filepath.Join(cache, "CNKIResearch", "Edge")),
+		remote.WebSocket, cd.Flag("remote-debugging-port", "0"),
 		cd.Flag("disable-blink-features", "AutomationControlled"),
 		cd.WindowSize(1280, 900),
 	}, edgeExtra...)...)
 	ctx, b := cd.NewContext(alloc)
 	if err := cd.Do(ctx, cd.Navigate("about:blank")); err != nil {
+		debugLog("edge startup: %v", err)
 		b()
 		a()
 		if strings.Contains(err.Error(), "exit") || strings.Contains(err.Error(), "websocket") {
