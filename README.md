@@ -1,6 +1,8 @@
 # 知网文献检索
 
-从 [GitHub Releases](https://github.com/Skadi2333215/cnki-research/releases/latest) 下载 Windows 版，双击 EXE 启动。需要本机装有 Microsoft Edge 和 WebView2 运行时。
+从 [GitHub Releases](https://github.com/Skadi2333215/cnki-research/releases/latest) 下载与你电脑匹配的 Windows 版。Intel 或 AMD 的 64 位电脑选 `windows-x64.exe`，Windows ARM 电脑选 `windows-arm64.exe`。双击 EXE 即可运行，需要本机装有 Microsoft Edge 和 WebView2 运行时。
+
+EXE 可以放在下载文件夹或其他本机目录。结果默认保存到 Windows「文档」下的「知网检索结果」文件夹，也可以在控制台选择其他可写入的目录。
 
 ## 两个入口
 

@@ -36,9 +36,15 @@ type Edge struct {
 }
 
 func findEdge() (string, error) {
+	var candidates []string
 	for _, v := range []string{"ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"} {
-		p := filepath.Join(os.Getenv(v), "Microsoft", "Edge", "Application", "msedge.exe")
-		if _, err := os.Stat(p); err == nil {
+		candidates = append(candidates, filepath.Join(os.Getenv(v), "Microsoft", "Edge", "Application", "msedge.exe"))
+	}
+	for _, p := range append(candidates, registeredEdgePaths()...) {
+		if !filepath.IsAbs(p) {
+			continue
+		}
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
 			return p, nil
 		}
 	}
@@ -50,7 +56,10 @@ func openEdge(gate func(bool), stop func() bool) (*Edge, error) {
 	if err != nil {
 		return nil, err
 	}
-	cache, _ := os.UserCacheDir()
+	cache := cacheFolder()
+	if cache == "" {
+		return nil, errors.New("无法找到 Windows 用户缓存文件夹")
+	}
 	alloc, a := cd.NewExecAllocator(context.Background(), append([]cd.ExecAllocatorOption{
 		cd.ExecPath(exe), cd.NoFirstRun, cd.NoDefaultBrowserCheck,
 		cd.UserDataDir(filepath.Join(cache, "CNKIResearch", "Edge")),

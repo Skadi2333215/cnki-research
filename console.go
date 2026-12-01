@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/danieljoos/wincred"
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -48,6 +49,10 @@ var levels = []string{"CSSCI", "北大核心"}
 
 var dataDir = func() string {
 	d, _ := os.UserConfigDir()
+	d = windowsFolder(d, windows.FOLDERID_RoamingAppData)
+	if d == "" {
+		return ""
+	}
 	return filepath.Join(d, "CNKIResearch")
 }()
 
@@ -58,9 +63,12 @@ var legacyKey = `Software\CNKIResearch`
 func consolePath() string { return filepath.Join(dataDir, "console.json") }
 
 func defaultConsole() Console {
-	home, _ := os.UserHomeDir()
+	documents := windowsFolder("", windows.FOLDERID_Documents)
+	if documents == "" {
+		documents = dataDir
+	}
 	return Console{
-		Folder:   filepath.Join(home, "Documents", "知网检索结果"),
+		Folder:   filepath.Join(documents, "知网检索结果"),
 		Pace:     Pace{2, 6},
 		Defaults: Defaults{Span: 10, Limit: 100, Levels: []string{"CSSCI"}},
 	}

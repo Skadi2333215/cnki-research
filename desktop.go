@@ -29,6 +29,7 @@ var ui string
 var logoPNG []byte
 
 //go:generate go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico logo.ico -o logo_windows_amd64.syso
+//go:generate go run github.com/akavel/rsrc@v0.10.2 -arch arm64 -ico logo.ico -o logo_windows_arm64.syso
 
 // Windows 图标组的资源 ID，由 rsrc 生成。
 const appIconID = 1
@@ -348,7 +349,11 @@ func main() {
 			alert(fmt.Sprintf("程序意外退出：%v\n已采到的结果保存在任务记录里，重新打开程序可以接着做。", v))
 		}
 	}()
-	cache, _ := os.UserCacheDir()
+	cache := cacheFolder()
+	if dataDir == "" || cache == "" {
+		alert("无法找到 Windows 用户数据文件夹。请检查当前 Windows 用户配置后重试。")
+		return
+	}
 	w := webview.NewWithOptions(webview.WebViewOptions{
 		AutoFocus:     true,
 		DataPath:      filepath.Join(cache, "CNKIResearch", "WebView2"),

@@ -305,7 +305,7 @@ func TestRunnerEndToEnd(t *testing.T) {
 	fail.Store(true) // 先模拟密钥错误，验证任务会停下并能重试
 	ai := fakeAI(t, &fail)
 	task := &Task{ID: "t", Plan: Plan{Need: "研究数字劳动", Criteria: "标准", Queries: []string{"数字劳动", "验证词", "空词", "单类词"}, Limit: 200, Start: 2018, Levels: []string{"CSSCI", "北大核心"}},
-		File: filepath.Join(t.TempDir(), "结果.xlsx"), Stage: stageCollect}
+		File: filepath.Join(t.TempDir(), "中文 结果目录", "结果.xlsx"), Stage: stageCollect}
 	r := &Runner{}
 	if err := r.begin(task, "k"); err != nil {
 		t.Fatal(err)
