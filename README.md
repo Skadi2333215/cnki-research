@@ -1,13 +1,13 @@
 # 知网文献检索
 
-双击 `dist\知网文献检索.exe` 启动。需要本机装有 Microsoft Edge。
+从 [GitHub Releases](https://github.com/Skadi2333215/cnki-research/releases/latest) 下载 Windows 版，双击 EXE 启动。需要本机装有 Microsoft Edge 和 WebView2 运行时。
 
 ## 两个入口
 
 **控制台**只用设置一次，以后每次任务都会用到：
-- AI 配置：可以存多套（DeepSeek、通义千问、OpenAI 或自定义兼容服务），一套设为默认。密钥保存在 Windows 凭据管理器。
+- AI 配置：可以存多套（DeepSeek、通义千问、OpenAI 或自定义兼容服务），一套设为默认。请在软件控制台填写自己的 API Key。密钥保存在本机 Windows 凭据管理器，程序通过 HTTPS 向选定的 AI 服务发送密钥。
 - 新任务默认值：近几年、来源类别、最多收录篇数。
-- 结果文件夹和翻页间隔（默认 3–8 秒）。
+- 结果文件夹和翻页间隔（默认 2–6 秒）。
 
 **任务**是一次研究检索，分五步：
 1. 写需求：用一两句话写研究问题，AI 拆出检索词和筛选标准。
@@ -28,5 +28,6 @@
 go test ./...
 $env:CNKI_EDGE_TEST=1; go test -count=1 ./...   # 用本地仿造的知网页面跑完整流程和界面
 $env:CNKI_LIVE=1; go test -count=1 -run TestLiveCNKI -v ./...   # 真实知网 + 控制台默认 AI 配置
+New-Item -ItemType Directory -Force dist | Out-Null
 go build -trimpath -ldflags="-s -w -H=windowsgui" -o "dist/知网文献检索.exe" .
 ~~~

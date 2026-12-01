@@ -103,6 +103,26 @@ func asConfig(err error, ce *configError) bool {
 	return ok
 }
 
+func TestAIKeyStaysOutOfServiceErrors(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, r.Header.Get("Authorization"))
+	}))
+	t.Cleanup(srv.Close)
+	a := testAI(srv)
+	_, err := a.models(context.Background())
+	if err == nil || err.Error() != "AI 服务返回错误（HTTP 400）" {
+		t.Fatal("预期只返回 HTTP 状态")
+	}
+
+	a.Profile.Base = "http://example.invalid"
+	_, err = a.models(context.Background())
+	var ce configError
+	if !asConfig(err, &ce) {
+		t.Fatal("预期在发送请求前拒绝 HTTP 地址")
+	}
+}
+
 func TestConsoleProfiles(t *testing.T) {
 	isolate(t)
 	c, err := loadConsole()
@@ -382,7 +402,7 @@ func TestUI(t *testing.T) {
 	defer cancel()
 	app := newApp()
 	bridge := app.bridge("test")
-	html := strings.Replace(ui, "__DESKTOP_KEY__", "test", 1)
+	html := desktopHTML("test")
 	if err := cd.Do(ctx, cd.ExposeFunc("desktopCall", func(_ context.Context, in call) (any, error) {
 		if in.Action == "models" || in.Action == "plan" {
 			// 测试服务使用自签名证书，换成测试客户端
@@ -414,6 +434,7 @@ func TestUI(t *testing.T) {
 	}
 	// 没有配置时直接进入控制台并打开编辑器
 	check("!$('consoleView').classList.contains('hidden')&&!$('editor').classList.contains('hidden')")
+	check("document.querySelector('.brand img').naturalWidth === 64")
 	snap("1-console-empty")
 	check(fmt.Sprintf("($('preset').value='自定义',$('preset').onchange(),$('pName').value='测试服务',$('pBase').value=%q,$('pModel').value='m1',$('pKey').value='k',$('saveProfile').click(),true)", srv.URL))
 	check("document.querySelectorAll('.profile').length===1&&!!document.querySelector('.tag.def')")

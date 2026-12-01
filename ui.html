@@ -20,7 +20,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .app{display:flex;flex-direction:column;height:100%}
 header{display:flex;align-items:center;gap:28px;padding:0 32px;height:60px;background:var(--surface);border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.5px}
-.brand i{width:26px;height:26px;border-radius:7px;background:var(--navy);display:grid;place-items:center;color:#fff;font-style:normal;font-family:var(--serif);font-size:15px}
+.brand img{width:32px;height:32px;display:block;flex:none}
 nav{display:flex;gap:4px;background:var(--sunk);border:1px solid var(--line);border-radius:10px;padding:3px}
 nav button{border:0;background:none;padding:5px 16px;border-radius:7px;cursor:pointer;color:var(--muted)}
 nav button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600}
@@ -144,7 +144,7 @@ textarea{resize:vertical;line-height:1.7}
 <body>
 <div class="app">
 <header>
-  <div class="brand"><i>文</i>知网文献检索</div>
+  <div class="brand"><img src="__APP_LOGO__" alt="">知网文献检索</div>
   <nav><button id="navTask" class="on">任务</button><button id="navConsole">控制台</button></nav>
   <div class="who" id="who"></div>
 </header>

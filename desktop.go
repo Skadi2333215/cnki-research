@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,19 @@ import (
 
 //go:embed ui.html
 var ui string
+
+//go:embed logo.png
+var logoPNG []byte
+
+//go:generate go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico logo.ico -o logo_windows_amd64.syso
+
+// Windows 图标组的资源 ID，由 rsrc 生成。
+const appIconID = 1
+
+func desktopHTML(key string) string {
+	logo := "data:image/png;base64," + base64.StdEncoding.EncodeToString(logoPNG)
+	return strings.NewReplacer("__DESKTOP_KEY__", key, "__APP_LOGO__", logo).Replace(ui)
+}
 
 type App struct {
 	mu      sync.Mutex
@@ -338,7 +352,7 @@ func main() {
 	w := webview.NewWithOptions(webview.WebViewOptions{
 		AutoFocus:     true,
 		DataPath:      filepath.Join(cache, "CNKIResearch", "WebView2"),
-		WindowOptions: webview.WindowOptions{Title: "知网文献检索", Width: 1240, Height: 860, Center: true},
+		WindowOptions: webview.WindowOptions{Title: "知网文献检索", Width: 1240, Height: 860, Center: true, IconId: appIconID},
 	})
 	if w == nil {
 		alert("无法创建主窗口，请安装 Microsoft Edge WebView2 运行时。")
@@ -352,6 +366,6 @@ func main() {
 		alert(err.Error())
 		return
 	}
-	w.SetHtml(strings.Replace(ui, "__DESKTOP_KEY__", key, 1))
+	w.SetHtml(desktopHTML(key))
 	w.Run()
 }

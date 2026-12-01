@@ -36,6 +36,9 @@ func (a *AI) do(ctx context.Context, method, path string, body any, out any) err
 	if a.Key == "" {
 		return configError{"这套 AI 配置还没有密钥，请到控制台填写"}
 	}
+	if !validBase(a.Profile.Base) {
+		return configError{"AI 服务地址无效，请在控制台填写 HTTPS 地址"}
+	}
 	var data []byte
 	if body != nil {
 		data, _ = json.Marshal(body)
@@ -80,18 +83,11 @@ func (a *AI) do(ctx context.Context, method, path string, body any, out any) err
 		case res.StatusCode == 429 || res.StatusCode >= 500:
 			last = fmt.Errorf("AI 服务繁忙（%d）", res.StatusCode)
 		default:
-			return fmt.Errorf("AI 服务返回 %d：%s", res.StatusCode, snippet(string(raw)))
+			// 服务端错误正文可能回显请求里的密钥。
+			return fmt.Errorf("AI 服务返回错误（HTTP %d）", res.StatusCode)
 		}
 	}
 	return last
-}
-
-func snippet(s string) string {
-	r := []rune(strings.TrimSpace(s))
-	if len(r) > 120 {
-		return string(r[:120]) + "…"
-	}
-	return string(r)
 }
 
 // chat 发送一次对话，并把回复里的 JSON 对象解析到 out。
