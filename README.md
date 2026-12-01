@@ -10,6 +10,8 @@
 
 在 [最新发行版](https://github.com/Skadi2333215/cnki-research/releases/latest) 选择对应文件。双击 EXE 即可运行，需要本机装有 Microsoft Edge 和 WebView2 运行时。
 
+也可以直接从仓库下载同一份 v0.1.0 安装包：[Windows x64](https://raw.githubusercontent.com/Skadi2333215/cnki-research/main/dist/CNKIResearch-v0.1.0-windows-x64.exe) · [Windows ARM64](https://raw.githubusercontent.com/Skadi2333215/cnki-research/main/dist/CNKIResearch-v0.1.0-windows-arm64.exe)。
+
 EXE 可以放在下载文件夹或其他本机目录。结果默认保存到 Windows「文档」下的「知网检索结果」文件夹，也可以在控制台选择其他可写入的目录。
 
 ## 两个入口
@@ -36,7 +38,7 @@ EXE 可以放在下载文件夹或其他本机目录。结果默认保存到 Win
 
 - `app/` 存放 Go 源码、测试和 Windows 编译用图标。
 - `app/assets/` 存放软件界面和 Logo。
-- `dist/` 存放本地构建的 Windows 程序。
+- `dist/` 提供已发布的 Windows 程序，供直接下载。
 
 ## 构建和测试
 

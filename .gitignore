@@ -1,6 +1,8 @@
 __pycache__/
 检索结果/
-/dist/
+/dist/*
+!/dist/CNKIResearch-v*-windows-x64.exe
+!/dist/CNKIResearch-v*-windows-arm64.exe
 /.env
 /.env.*
 /console.json
