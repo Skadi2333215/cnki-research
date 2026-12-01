@@ -106,7 +106,7 @@ func asConfig(err error, ce *configError) bool {
 func TestConsoleProfiles(t *testing.T) {
 	isolate(t)
 	c, err := loadConsole()
-	if err != nil || c.Defaults.Limit != 100 || c.Pace.Min != 3 {
+	if err != nil || c.Defaults.Limit != 100 || c.Pace.Min != 2 || c.Pace.Max != 6 {
 		t.Fatal(c, err)
 	}
 	if err := c.putProfile(Profile{Name: "甲", Base: "http://x.com", Model: "m"}, "k"); err == nil {

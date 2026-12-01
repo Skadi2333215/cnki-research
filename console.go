@@ -61,7 +61,7 @@ func defaultConsole() Console {
 	home, _ := os.UserHomeDir()
 	return Console{
 		Folder:   filepath.Join(home, "Documents", "知网检索结果"),
-		Pace:     Pace{3, 8},
+		Pace:     Pace{2, 6},
 		Defaults: Defaults{Span: 10, Limit: 100, Levels: []string{"CSSCI"}},
 	}
 }
