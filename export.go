@@ -69,6 +69,7 @@ var rawColumns = []column{
 	{"关键词", 26, func(p *Paper) any { return p.Keywords }},
 	{"摘要", 80, func(p *Paper) any { return p.Abstract }},
 	{"检索词", 16, func(p *Paper) any { return p.Query }},
+	{"来源类别", 12, func(p *Paper) any { return p.Level }},
 	{"链接", 30, func(p *Paper) any { return p.Link }},
 }
 

@@ -33,13 +33,13 @@ type Plan struct {
 }
 
 type Paper struct {
-	ID, Title, Authors, Journal, Kind, Date, Keywords, Abstract, Link, Query string
-	Full                                                                     bool // 摘要完整
-	Checked                                                                  bool // 已经过 AI 筛选（成功或失败）
-	Scored                                                                   bool
-	Score                                                                    int
-	Reason                                                                   string
-	Tried                                                                    bool // 已尝试补全摘要
+	ID, Title, Authors, Journal, Kind, Date, Keywords, Abstract, Link, Query, Level string
+	Full                                                                            bool // 摘要完整
+	Checked                                                                         bool // 已经过 AI 筛选（成功或失败）
+	Scored                                                                          bool
+	Score                                                                           int
+	Reason                                                                          string
+	Tried                                                                           bool // 已尝试补全摘要
 }
 
 func (p *Paper) Year() int {
@@ -74,7 +74,7 @@ var nextStage = map[string]string{stageCollect: stageScreen, stageScreen: stageE
 // enrichScore 以上的文献会打开详情页补全摘要。
 const enrichScore = 60
 
-// pagesPerQuery 是每个检索词最多翻的页数。
+// pagesPerQuery 是每轮检索最多翻的页数。
 const pagesPerQuery = 10
 
 type Task struct {
@@ -85,7 +85,7 @@ type Task struct {
 	Pace     Pace
 	File     string
 	Stage    string
-	Finished []string // 已检索完的检索词
+	Finished []string // 已检索完的轮次，标识为 检索词|来源类别
 	Notes    []string // 检索过程中的说明，写入结果文件
 	Papers   []*Paper
 }
@@ -365,7 +365,17 @@ func (r *Runner) pause(label string) error {
 	return nil
 }
 
-// collect 逐个检索词读取结果列表。每个检索词分到相同的篇数份额，避免第一个词占满上限。
+func (t *Task) queryCount(q string) int {
+	n := 0
+	for _, p := range t.Papers {
+		if p.Query == q {
+			n++
+		}
+	}
+	return n
+}
+
+// collect 按“检索词 × 来源类别”分轮读取结果列表。每个检索词的所有类别共用相同篇数份额。
 func (r *Runner) collect() error {
 	e, err := r.browser()
 	if err != nil {
@@ -377,39 +387,53 @@ func (r *Runner) collect() error {
 	for _, p := range t.Papers {
 		seen[p.ID] = true
 	}
+	levels := t.Plan.Levels
+	if len(levels) == 0 {
+		levels = []string{""}
+	}
+queries:
 	for qi, q := range t.Plan.Queries {
-		if slices.Contains(t.Finished, q) {
-			continue
+		if len(t.Papers) >= t.Plan.Limit {
+			break
 		}
-		var note string
-		for attempt := 0; ; attempt++ {
-			note, err = r.collectQuery(e, q, qi, quota, seen)
-			if !errors.Is(err, errRestart) || attempt >= 3 {
+		for _, level := range levels {
+			if t.queryCount(q) >= quota {
 				break
 			}
-		}
-		if errors.Is(err, errRestart) {
-			err = errors.New("知网反复要求验证，请稍等几分钟再点重试")
-		}
-		if errors.Is(err, errStopped) {
-			break
-		}
-		if err != nil {
-			return err
-		}
-		r.mu.Lock()
-		t.Finished = append(t.Finished, q)
-		if note != "" {
-			t.Notes = append(t.Notes, note)
-		}
-		full := len(t.Papers) >= t.Plan.Limit
-		err = t.save()
-		r.mu.Unlock()
-		if err != nil {
-			return err
-		}
-		if full {
-			break
+			id := q + "|" + level
+			if slices.Contains(t.Finished, id) {
+				continue
+			}
+			var note string
+			for attempt := 0; ; attempt++ {
+				note, err = r.collectQuery(e, q, level, qi, quota, seen)
+				if !errors.Is(err, errRestart) || attempt >= 3 {
+					break
+				}
+			}
+			if errors.Is(err, errRestart) {
+				err = errors.New("知网反复要求验证，请稍等几分钟再点重试")
+			}
+			if errors.Is(err, errStopped) {
+				break queries
+			}
+			if err != nil {
+				return err
+			}
+			r.mu.Lock()
+			t.Finished = append(t.Finished, id)
+			if note != "" {
+				t.Notes = append(t.Notes, note)
+			}
+			full := len(t.Papers) >= t.Plan.Limit
+			err = t.save()
+			r.mu.Unlock()
+			if err != nil {
+				return err
+			}
+			if full {
+				break queries
+			}
 		}
 	}
 	if len(t.Papers) == 0 {
@@ -418,15 +442,15 @@ func (r *Runner) collect() error {
 	return nil
 }
 
-func (r *Runner) collectQuery(e *Edge, q string, qi, quota int, seen map[string]bool) (string, error) {
+func (r *Runner) collectQuery(e *Edge, q, level string, qi, quota int, seen map[string]bool) (string, error) {
 	t := r.task
 	label := fmt.Sprintf("检索词 %d/%d「%s」", qi+1, len(t.Plan.Queries), q)
-	count := 0
-	for _, p := range t.Papers {
-		if p.Query == q {
-			count++
-		}
+	scope := fmt.Sprintf("「%s」", q)
+	if level != "" {
+		label += " · " + level
+		scope += "在 " + level + " 下"
 	}
+	count := t.queryCount(q)
 	if count >= quota {
 		return "", nil
 	}
@@ -436,12 +460,12 @@ func (r *Runner) collectQuery(e *Edge, q string, qi, quota int, seen map[string]
 		}
 	}
 	r.activity(label + " · 正在检索")
-	found, err := e.search(q, t.Plan.Levels)
+	found, err := e.search(q, level)
 	if err != nil {
 		return "", err
 	}
 	if !found {
-		return fmt.Sprintf("「%s」在所选来源类别下没有结果", q), nil
+		return scope + "没有结果", nil
 	}
 	for page := 1; ; page++ {
 		r.activity(fmt.Sprintf("%s · 读取第 %d 页", label, page))
@@ -456,7 +480,7 @@ func (r *Runner) collectQuery(e *Edge, q string, qi, quota int, seen map[string]
 				continue
 			}
 			seen[p.ID] = true
-			p.Query = q
+			p.Query, p.Level = q, level
 			t.Papers = append(t.Papers, &p)
 			count++
 		}
@@ -470,7 +494,7 @@ func (r *Runner) collectQuery(e *Edge, q string, qi, quota int, seen map[string]
 			return "", nil
 		}
 		if page >= pagesPerQuery {
-			return fmt.Sprintf("「%s」翻到第 %d 页后停止，收录 %d 篇", q, page, count), nil
+			return fmt.Sprintf("%s翻到第 %d 页后停止，收录 %d 篇", scope, page, count), nil
 		}
 		if err := r.pause(label); err != nil {
 			return "", err

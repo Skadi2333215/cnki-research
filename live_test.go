@@ -19,9 +19,8 @@ func TestLiveCNKI(t *testing.T) {
 	if !ok {
 		t.Fatal("控制台没有默认 AI 配置")
 	}
-	dataDir = `D:\tmp\livedata`
-	os.MkdirAll(dataDir, 0o755)
-	task := &Task{ID: "live", Plan: Plan{Need: "数字劳动中的平台算法控制与劳动者主体性", Criteria: "关注平台算法对劳动过程的控制", Queries: []string{"数字劳动", "平台劳动 算法"}, Limit: 10, Start: 2020, Levels: []string{"CSSCI"}},
+	dataDir = t.TempDir()
+	task := &Task{ID: "live", Plan: Plan{Need: "数字劳动中的平台算法控制与劳动者主体性", Criteria: "关注平台算法对劳动过程的控制", Queries: []string{"数字劳动", "平台劳动 算法"}, Limit: 10, Start: 2020, Levels: []string{"CSSCI", "北大核心"}},
 		Profile: p, Pace: c.Pace, File: filepath.Join(os.TempDir(), "知网实测.xlsx"), Stage: stageCollect}
 	r := &Runner{}
 	if err := r.begin(task, secret(p)); err != nil {

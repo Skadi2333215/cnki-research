@@ -209,21 +209,24 @@ const fakeList = `<!doctype html><html><head><meta charset="utf-8"><title>检索
 <dl groupid="LYBSM"><dd><ul><li><input type="checkbox" text="CSSCI"> CSSCI</li><li><input type="checkbox" text="北大核心"> 北大核心</li></ul></dd></dl>
 <i class="icon-detail">详细</i>
 <div id="perPageDiv"><div class="sort-default"><span>20</span></div><ul class="sort-list" style="display:none"><li data-val="50"><a href="javascript:void(0)">50</a></li></ul></div>
-<div id="gridTable"></div><a id="PageNext" href="javascript:void(0)">下一页</a>
+<div class="pagerTitleCell"></div><div id="gridTable"></div><a id="PageNext" href="javascript:void(0)">下一页</a>
 <script>
-const kw=new URLSearchParams(location.search).get('kw');const total=kw==='空词'?0:70;
-let detail=false,per=20,page=1;
-function render(){document.getElementById('gridTable').innerHTML='<p>加载中</p>';setTimeout(()=>{const g=document.getElementById('gridTable');
- if(!total){g.innerHTML='<p>暂无数据</p>';return}
- const css=document.querySelector('[text=CSSCI]').checked;const n=Math.min(per,total-(page-1)*per);let h='';
- for(let i=0;i<n;i++){const k=(page-1)*per+i,year=2015+k%10,id=kw+'-'+(css?'c':'a')+k;
+const kw=new URLSearchParams(location.search).get('kw');
+let detail=false,per=20,page=1,level='',open=false;
+function total(){if(kw==='空词')return 0;if(kw==='单类词'&&level==='北大核心')return 0;return level?24:48}
+function render(){document.getElementById('gridTable').innerHTML='<p>加载中</p>';setTimeout(()=>{const g=document.getElementById('gridTable'),nTotal=total();
+ document.querySelector('.pagerTitleCell').innerText='共找到 '+nTotal.toLocaleString()+' 条结果';
+ document.querySelector('#perPageDiv span').textContent=per;document.getElementById('PageNext').style.display=page*per<nTotal?'inline':'none';
+ if(!nTotal){g.innerHTML='<p>暂无数据</p>';return}
+ const n=Math.max(0,Math.min(per,nTotal-(page-1)*per));let h='';
+ for(let i=0;i<n;i++){const k=(page-1)*per+i,year=2015+k%10,prefix=level==='CSSCI'?'c':level==='北大核心'?'b':'a',id=kw+'-'+prefix+k;
   h+=detail?'<dd><h6><a href="/detail?id='+id+'">'+kw+' 论文 '+k+'</a></h6><div class="authorinfo"><p><a href="/author/x">作者'+k+'</a></p></div><p class="baseinfo"><span>【期刊】</span><span><a>期刊'+k%3+'</a></span><span class="date">'+year+'-05-01</span></p><p class="abstract"><span>摘要：</span><span>'+(k%4==0?'':'关于'+kw+'的摘要'+k+(k%2?'...':'。'))+'</span></p><p class="keywords"><span><a>关键A; </a></span><span><a>关键B; </a></span></p><a class="icon-collect" data-dbname="CJFD" data-filename="'+id+'"></a></dd>'
    :'<tr><td class="name"><a class="fz14" href="/detail?id='+id+'">'+kw+' 论文 '+k+'</a></td></tr>'}
- g.innerHTML=detail?'<dl>'+h+'</dl>':'<table class="result-table-list">'+h+'</table>';
- document.querySelector('#perPageDiv span').textContent=per;document.getElementById('PageNext').style.display=page*per<total?'inline':'none'},200)}
-document.querySelectorAll('[type=checkbox]').forEach(b=>b.addEventListener('click',()=>{page=1;render()}));
+ g.innerHTML=detail?'<dl>'+h+'</dl>':'<table class="result-table-list">'+h+'</table>'},200)}
+document.querySelectorAll('[type=checkbox]').forEach(b=>b.addEventListener('click',()=>{level=b.getAttribute('text');document.querySelector('dl[groupid=LYBSM]').remove();page=1;render()}));
 document.querySelector('.icon-detail').onclick=()=>{detail=true;render()};
-document.querySelector('[data-val="50"] a').onclick=()=>{per=50;page=1;render()};
+document.querySelector('#perPageDiv .sort-default').onclick=()=>{open=true;document.querySelector('#perPageDiv .sort-list').style.display='block'};
+document.querySelector('[data-val="50"] a').onclick=()=>{if(!open)return;open=false;document.querySelector('#perPageDiv .sort-list').style.display='none';per=50;page=1;render()};
 document.getElementById('PageNext').onclick=()=>{page++;render()};
 render();
 </script></body></html>`
@@ -281,7 +284,7 @@ func TestRunnerEndToEnd(t *testing.T) {
 	var fail atomic.Bool
 	fail.Store(true) // 先模拟密钥错误，验证任务会停下并能重试
 	ai := fakeAI(t, &fail)
-	task := &Task{ID: "t", Plan: Plan{Need: "研究数字劳动", Criteria: "标准", Queries: []string{"数字劳动", "验证词", "空词"}, Limit: 60, Start: 2018, Levels: []string{"CSSCI"}},
+	task := &Task{ID: "t", Plan: Plan{Need: "研究数字劳动", Criteria: "标准", Queries: []string{"数字劳动", "验证词", "空词", "单类词"}, Limit: 200, Start: 2018, Levels: []string{"CSSCI", "北大核心"}},
 		File: filepath.Join(t.TempDir(), "结果.xlsx"), Stage: stageCollect}
 	r := &Runner{}
 	if err := r.begin(task, "k"); err != nil {
@@ -293,7 +296,7 @@ func TestRunnerEndToEnd(t *testing.T) {
 	r.mu.Lock()
 	stage, n, problem := task.Stage, len(task.Papers), r.live.Problem
 	r.mu.Unlock()
-	if stage != stageScreen || n != 40 || !strings.Contains(problem, "密钥") {
+	if stage != stageScreen || n != 75 || !strings.Contains(problem, "密钥") {
 		t.Fatalf("阶段 %s，篇数 %d，问题 %s", stage, n, problem)
 	}
 	if gates.Load() != 1 {
@@ -304,8 +307,19 @@ func TestRunnerEndToEnd(t *testing.T) {
 	}
 	// 断点续跑：从任务记录重新载入
 	saved := loadTask()
-	if saved == nil || len(saved.Papers) != 40 || len(saved.Finished) != 3 {
+	if saved == nil || len(saved.Papers) != 75 || len(saved.Finished) != 8 {
 		t.Fatal("任务记录不完整", saved)
+	}
+	finished := map[string]bool{}
+	for _, id := range saved.Finished {
+		finished[id] = true
+	}
+	for _, q := range []string{"数字劳动", "验证词", "空词", "单类词"} {
+		for _, level := range []string{"CSSCI", "北大核心"} {
+			if id := q + "|" + level; !finished[id] {
+				t.Fatal("缺少已完成的检索轮次", id, saved.Finished)
+			}
+		}
 	}
 	fail.Store(false)
 	if err := r.retry(); err != nil {
@@ -321,6 +335,7 @@ func TestRunnerEndToEnd(t *testing.T) {
 	if s.High == 0 || s.Review == 0 || s.Enriched == 0 {
 		t.Fatalf("%+v", s)
 	}
+	levels := map[string]int{}
 	for _, p := range task.Papers {
 		if p.Tried && !strings.HasPrefix(p.Abstract, "完整摘要") {
 			t.Fatal("补全摘要失败", p.Abstract)
@@ -328,15 +343,29 @@ func TestRunnerEndToEnd(t *testing.T) {
 		if y := p.Year(); y < 2018 {
 			t.Fatal("年份未过滤", p.Date)
 		}
-		if !strings.Contains(p.ID, "-c") {
-			t.Fatal("来源类别未生效", p.ID)
+		levels[p.Level]++
+		switch p.Level {
+		case "CSSCI":
+			if !strings.Contains(p.ID, "-c") {
+				t.Fatal("CSSCI 来源类别未生效", p.ID)
+			}
+		case "北大核心":
+			if !strings.Contains(p.ID, "-b") {
+				t.Fatal("北大核心来源类别未生效", p.ID)
+			}
+		default:
+			t.Fatal("文献缺少来源类别", p.ID, p.Level)
 		}
+	}
+	if levels["CSSCI"] == 0 || levels["北大核心"] == 0 {
+		t.Fatal("两个来源类别都应采到文献", levels)
 	}
 	if _, err := os.Stat(taskPath()); err == nil {
 		t.Fatal("完成后应删除任务记录")
 	}
-	if !strings.Contains(strings.Join(task.Notes, ""), "空词") {
-		t.Fatal("没有结果的检索词应记录说明", task.Notes)
+	notes := strings.Join(task.Notes, "\n")
+	if !strings.Contains(notes, "「单类词」在 北大核心 下没有结果") {
+		t.Fatal("单个类别没有结果时应记录说明", task.Notes)
 	}
 }
 

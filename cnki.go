@@ -181,24 +181,25 @@ const linksJS = `[...document.querySelectorAll('#gridTable td.name a.fz14,#gridT
 const emptyJS = `/暂无数据|未检索到|抱歉，暂无|没有找到/.test(document.querySelector('#gridTable')?.innerText||'')`
 const listReadyJS = `(` + linksJS + `.length>0||` + emptyJS + `)`
 
-// changed 在动作前做标记，返回一段判断列表是否已刷新的脚本。
-func (e *Edge) mark() error {
-	_, err := evalJS[bool](e.ctx, "(window.__prev="+linksJS+".map(a=>[a,a.href]),true)")
-	return err
-}
+// signatureJS 记录结果列表的签名，用来判断点击后列表是否发生了变化。
+const signatureJS = `JSON.stringify([
+ document.querySelector('.pagerTitleCell')?.innerText.trim(),
+ document.querySelector('#gridTable td.name a.fz14,#gridTable dd h6 a')?.href,
+ document.querySelectorAll('#gridTable td.name a.fz14,#gridTable dd h6 a').length
+])`
+const changedJS = `(window.__sig!==` + signatureJS + `)`
+const resultCountJS = `Number(((document.querySelector('.pagerTitleCell')?.innerText||'').replace(/,/g,'').match(/\d+/)||['0'])[0])`
 
-const refreshedJS = `(` + emptyJS + `||(` + linksJS + `.length>0&&(!window.__prev||!window.__prev.length||window.__prev.some(([a,h])=>!a.isConnected||a.href!==h))))`
-
-// act 执行一个会刷新结果列表的点击，并等待刷新完成。
-func (e *Edge) act(click string) (bool, error) {
-	if err := e.mark(); err != nil {
+// act 执行点击并等待这个动作的成功条件成立。
+func (e *Edge) act(click, done string) (bool, error) {
+	if _, err := evalJS[bool](e.ctx, "(window.__sig="+signatureJS+",true)"); err != nil {
 		return false, err
 	}
 	ok, err := evalJS[bool](e.ctx, click)
 	if err != nil || !ok {
 		return false, err
 	}
-	gated, err := e.waitFor(refreshedJS, 30)
+	gated, err := e.waitFor(done, 30)
 	if err == nil && gated {
 		return true, errRestart
 	}
@@ -212,9 +213,9 @@ func levelBox(level string) string {
 	return `document.querySelector('dl[groupid=LYBSM] input[type=checkbox][text=` + jsStr(level) + `]')`
 }
 
-// search 打开一个检索词的结果页：勾选来源类别、切换到带摘要的详细视图、每页 50 篇。
+// search 打开一个检索词在单个来源类别下的结果页，并切换到带摘要的详细视图。
 // 返回 false 表示这个检索词在所选条件下没有结果。
-func (e *Edge) search(query string, levels []string) (bool, error) {
+func (e *Edge) search(query, level string) (bool, error) {
 	if err := e.navigate(searchURL + url.QueryEscape(query)); err != nil {
 		return false, err
 	}
@@ -227,44 +228,41 @@ func (e *Edge) search(query string, levels []string) (bool, error) {
 	if empty, _ := evalJS[bool](e.ctx, emptyJS); empty {
 		return false, nil
 	}
-	if len(levels) > 0 {
+	if level != "" {
 		if _, err := e.waitFor("document.querySelector('dl[groupid=LYBSM] input')", 15); err != nil {
 			if errors.Is(err, errTimeout) {
-				return false, nil // 没有来源类别分组，说明结果里没有核心期刊
+				return false, nil // 没有来源类别分组，说明结果里没有这个类别的文献
 			}
 			return false, err
 		}
-		any := false
-		for _, l := range levels {
-			exists, _ := evalJS[bool](e.ctx, "!!"+levelBox(l))
-			if !exists {
-				continue
-			}
-			any = true
-			if _, err := e.act("(()=>{const b=" + levelBox(l) + ";if(!b||b.checked)return false;b.click();return true})()"); err != nil {
-				return false, err
-			}
-		}
-		if !any {
+		if exists, _ := evalJS[bool](e.ctx, "!!"+levelBox(level)); !exists {
 			return false, nil
 		}
-		for _, l := range levels {
-			if ok, _ := evalJS[bool](e.ctx, "!!"+levelBox(l)+"?.checked||!"+levelBox(l)); !ok {
-				return false, errors.New("没能勾选来源类别 " + l)
-			}
+		done := `((` + changedJS + `&&` + linksJS + `.length>0)||` + emptyJS + `)`
+		if _, err := e.act("(()=>{const b="+levelBox(level)+";if(!b)return false;b.click();return true})()", done); err != nil {
+			return false, err
+		}
+		if empty, _ := evalJS[bool](e.ctx, emptyJS); empty {
+			return false, nil
 		}
 	}
 	if has, _ := evalJS[bool](e.ctx, "!!document.querySelector('#gridTable dd h6 a')"); !has {
-		if _, err := e.act("(()=>{const i=document.querySelector('.icon-detail');if(!i)return false;i.click();return true})()"); err != nil {
+		done := `!!document.querySelector('#gridTable dd h6 a')`
+		if _, err := e.act("(()=>{const i=document.querySelector('.icon-detail');if(!i)return false;i.click();return true})()", done); err != nil {
 			return false, err
 		}
 		if has, _ := evalJS[bool](e.ctx, "!!document.querySelector('#gridTable dd h6 a')"); !has {
 			return false, errors.New("没能切换到带摘要的详细视图，知网页面可能改版了")
 		}
 	}
-	if per, _ := evalJS[string](e.ctx, "document.querySelector('#perPageDiv .sort-default span')?.innerText.trim()||''"); per != "50" {
-		if _, err := e.act("(()=>{const a=document.querySelector('#perPageDiv li[data-val=\"50\"] a');if(!a)return false;a.click();return true})()"); err != nil {
-			return false, err
+	total, _ := evalJS[int](e.ctx, resultCountJS)
+	if total > 20 {
+		if per, _ := evalJS[string](e.ctx, "document.querySelector('#perPageDiv .sort-default span')?.innerText.trim()||''"); per != "50" {
+			click := `(()=>{const d=document.querySelector('#perPageDiv .sort-default'),a=document.querySelector('#perPageDiv li[data-val="50"] a');if(!d||!a)return false;d.click();setTimeout(()=>a.click(),300);return true})()`
+			done := `document.querySelector('#perPageDiv .sort-default span')?.innerText.trim()==='50'&&` + linksJS + `.length>0`
+			if _, err := e.act(click, done); err != nil {
+				return false, err
+			}
 		}
 	}
 	return true, nil
@@ -307,8 +305,8 @@ func (e *Edge) read() ([]Paper, error) {
 
 // next 翻到下一页，没有下一页时返回 false。
 func (e *Edge) next() (bool, error) {
-	acted, err := e.act(`(()=>{const a=document.querySelector('#PageNext');if(!a||!a.offsetWidth||a.classList.contains('disabled'))return false;a.click();return true})()`)
-	return acted, err
+	click := `(()=>{const a=document.querySelector('#PageNext');if(!a||!a.getClientRects().length||getComputedStyle(a).visibility==='hidden'||a.classList.contains('disabled'))return false;a.click();return true})()`
+	return e.act(click, changedJS)
 }
 
 // abstract 打开详情页读取完整摘要，读不到时返回空字符串。
