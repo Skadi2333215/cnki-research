@@ -401,6 +401,8 @@ func TestUI(t *testing.T) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	app := newApp()
+	var cleanupRequested atomic.Bool
+	app.closeForCleanup = func() { cleanupRequested.Store(true) }
 	bridge := app.bridge("test")
 	html := desktopHTML("test")
 	if err := cd.Do(ctx, cd.ExposeFunc("desktopCall", func(_ context.Context, in call) (any, error) {
@@ -471,6 +473,24 @@ func TestUI(t *testing.T) {
 	app.runner.mu.Unlock()
 	check("!$('problem').classList.contains('hidden')")
 	snap("6-problem")
+	check("($('navConsole').click(),$('clearLocalData').click(),$('cleanupDialog').open)")
+	check("document.activeElement === $('cancelCleanup')")
+	check("($('cancelCleanup').click(),!$('cleanupDialog').open)")
+	if cleanupRequested.Load() {
+		t.Fatal("取消后不应开始清理")
+	}
+	app.runner.set(func() { app.runner.live.Running = true })
+	check("($('clearLocalData').click(),$('confirmCleanup').click(),!$('cleanupDialog').open)")
+	check("$('toast').textContent.includes('请等当前操作结束')")
+	if cleanupRequested.Load() {
+		t.Fatal("任务运行时不应开始清理")
+	}
+	app.runner.set(func() { app.runner.live.Running = false })
+	check("($('clearLocalData').click(),$('confirmCleanup').click(),!$('cleanupDialog').open)")
+	check("!$('clearLocalData').disabled")
+	if !cleanupRequested.Load() {
+		t.Fatal("确认后应开始清理")
+	}
 	for _, p := range app.console.Profiles {
 		dropSecret(p.ID)
 	}

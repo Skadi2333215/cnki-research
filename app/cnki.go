@@ -56,13 +56,13 @@ func openEdge(gate func(bool), stop func() bool) (*Edge, error) {
 	if err != nil {
 		return nil, err
 	}
-	cache := cacheFolder()
+	cache := appCacheDir()
 	if cache == "" {
 		return nil, errors.New("无法找到 Windows 用户缓存文件夹")
 	}
 	alloc, a := cd.NewExecAllocator(context.Background(), append([]cd.ExecAllocatorOption{
 		cd.ExecPath(exe), cd.NoFirstRun, cd.NoDefaultBrowserCheck,
-		cd.UserDataDir(filepath.Join(cache, "CNKIResearch", "Edge")),
+		cd.UserDataDir(filepath.Join(cache, "Edge")),
 		remote.WebSocket, cd.Flag("remote-debugging-port", "0"),
 		cd.Flag("disable-blink-features", "AutomationControlled"),
 		cd.WindowSize(1280, 900),

@@ -16,6 +16,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -40,11 +41,13 @@ func desktopHTML(key string) string {
 }
 
 type App struct {
-	mu      sync.Mutex
-	console Console
-	notice  string // 启动时要告诉用户的事
-	runner  Runner
-	plan    Planning
+	mu              sync.Mutex
+	console         Console
+	notice          string // 启动时要告诉用户的事
+	runner          Runner
+	plan            Planning
+	closeForCleanup func()
+	cleanupPending  atomic.Bool
 }
 
 // Planning 是“生成检索方案”的进度，它属于任务开始前的草稿阶段。
@@ -171,6 +174,9 @@ func (a *App) startTask(in Input) error {
 }
 
 func (a *App) handle(action string, in Input) (any, error) {
+	if a.cleanupPending.Load() {
+		return nil, errors.New("正在清除本机数据")
+	}
 	switch action {
 	case "boot":
 		a.mu.Lock()
@@ -225,6 +231,8 @@ func (a *App) handle(action string, in Input) (any, error) {
 		return nil, exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", u.String()).Start()
 	case "pick-folder":
 		return pickFolder()
+	case "clear-local-data":
+		return nil, a.requestCleanup()
 	case "models":
 		p, err := cleanProfile(in.Profile)
 		if err != nil && (p.Base == "" || !validBase(p.Base)) {
@@ -349,14 +357,20 @@ func main() {
 			alert(fmt.Sprintf("程序意外退出：%v\n已采到的结果保存在任务记录里，重新打开程序可以接着做。", v))
 		}
 	}()
-	cache := cacheFolder()
+	cache := appCacheDir()
 	if dataDir == "" || cache == "" {
 		alert("无法找到 Windows 用户数据文件夹。请检查当前 Windows 用户配置后重试。")
 		return
 	}
+	release, err := lockDesktop()
+	if err != nil {
+		alert(err.Error())
+		return
+	}
+	defer release()
 	w := webview.NewWithOptions(webview.WebViewOptions{
 		AutoFocus:     true,
-		DataPath:      filepath.Join(cache, "CNKIResearch", "WebView2"),
+		DataPath:      filepath.Join(cache, "WebView2"),
 		WindowOptions: webview.WindowOptions{Title: "知网文献检索", Width: 1240, Height: 860, Center: true, IconId: appIconID},
 	})
 	if w == nil {
@@ -365,7 +379,7 @@ func main() {
 	}
 	defer w.Destroy()
 	app := newApp()
-	defer app.runner.shutdown()
+	app.closeForCleanup = w.Destroy
 	key := token()
 	if err := w.Bind("desktopCall", app.bridge(key)); err != nil {
 		alert(err.Error())
@@ -373,4 +387,10 @@ func main() {
 	}
 	w.SetHtml(desktopHTML(key))
 	w.Run()
+	app.runner.shutdown()
+	if app.cleanupPending.Load() {
+		if err := clearLocalData(cache); err != nil {
+			alert(fmt.Sprintf("部分本机数据未能清除。请关闭其他版本的知网文献检索和它打开的浏览器窗口，重新打开软件后再试。\n\n%v", err))
+		}
+	}
 }

@@ -20,9 +20,13 @@ func windowsFolder(path string, id *windows.KNOWNFOLDERID) string {
 	return folder
 }
 
-func cacheFolder() string {
+func appCacheDir() string {
 	path, _ := os.UserCacheDir()
-	return windowsFolder(path, windows.FOLDERID_LocalAppData)
+	path = windowsFolder(path, windows.FOLDERID_LocalAppData)
+	if path == "" {
+		return ""
+	}
+	return filepath.Join(path, "CNKIResearch")
 }
 
 func registeredEdgePaths() []string {
