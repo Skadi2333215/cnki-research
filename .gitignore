@@ -1,8 +1,8 @@
 __pycache__/
 检索结果/
 /dist/*
-!/dist/CNKIResearch-v*-windows-x64.exe
-!/dist/CNKIResearch-v*-windows-arm64.exe
+!/dist/CNKI Research.exe
+!/dist/CNKI Research ARM64.exe
 /.env
 /.env.*
 /console.json
