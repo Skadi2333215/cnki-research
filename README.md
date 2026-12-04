@@ -4,13 +4,13 @@
 
 打开 Windows「设置 → 系统 → 关于」，在「设备规格」里看「系统类型」。[微软查看方法](https://support.microsoft.com/en-us/windows/hardware/printer/help-with-installing-printers-on-arm-pcs)
 
-- **64 位操作系统，基于 x64 的处理器**（Intel 或 AMD）→ 下载 `windows-x64.exe`。
-- **基于 ARM 的处理器** → 下载 `windows-arm64.exe`。
+- **64 位操作系统，基于 x64 的处理器**（Intel 或 AMD）→ 下载 `CNKI Research.exe`。
+- **基于 ARM 的处理器** → 下载 `CNKI Research ARM64.exe`。
 - **32 位操作系统** → 当前没有适用的版本。
 
 在 [最新发行版](https://github.com/Skadi2333215/cnki-research/releases/latest) 选择对应文件。双击 EXE 即可运行，需要本机装有 Microsoft Edge 和 WebView2 运行时。
 
-也可以直接从仓库下载同一份 v0.1.0 程序：[Windows x64](https://raw.githubusercontent.com/Skadi2333215/cnki-research/main/dist/CNKI%20Research.exe) · [Windows ARM64](https://raw.githubusercontent.com/Skadi2333215/cnki-research/main/dist/CNKI%20Research%20ARM64.exe)。
+仓库也提供与发行版一致的备用下载。[Windows x64](https://raw.githubusercontent.com/Skadi2333215/cnki-research/main/dist/CNKI%20Research.exe) · [Windows ARM64](https://raw.githubusercontent.com/Skadi2333215/cnki-research/main/dist/CNKI%20Research%20ARM64.exe)
 
 EXE 可以放在下载文件夹或其他本机目录。结果默认保存到 Windows「文档」下的「知网检索结果」文件夹，也可以在控制台选择其他可写入的目录。
 
