@@ -401,6 +401,19 @@ func main() {
 	app := newApp()
 	app.closeForCleanup = w.Destroy
 	key := token()
+	hwnd := uintptr(w.Window())
+	var resize func(bool)
+	if err := w.Bind("desktopWindow", func(token, action string) (bool, error) {
+		if token != key {
+			return false, errors.New("窗口操作无效")
+		}
+		return desktopWindowCommand(hwnd, action)
+	}); err == nil && useClientTitleBar(hwnd) {
+		w.Init("window.clientTitleBar = true")
+		resize = func(maximized bool) {
+			w.Eval(fmt.Sprintf("window.receiveWindowSize?.(%t)", maximized))
+		}
+	}
 	bridge := app.bridge(key)
 	var publish func()
 	if err := w.Bind("desktopCall", func(c call) (any, error) {
@@ -413,11 +426,11 @@ func main() {
 		alert(err.Error())
 		return
 	}
-	if err := watchDesktopWindow(uintptr(w.Window()), func() {
+	if err := watchDesktopWindow(hwnd, func() {
 		if publish != nil {
 			publish()
 		}
-	}); err != nil {
+	}, resize); err != nil {
 		alert(fmt.Sprintf("无法启动桌面窗口：%v", err))
 		return
 	}

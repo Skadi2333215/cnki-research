@@ -512,6 +512,7 @@ func TestUI(t *testing.T) {
 	}
 	// 没有配置时直接进入控制台并打开编辑器
 	check("!$('consoleView').classList.contains('hidden')&&!$('editor').classList.contains('hidden')")
+	check("$('steps').querySelector('.on')===$('steps').firstElementChild")
 	check("document.querySelector('.brand img').naturalWidth === 64")
 	check(fmt.Sprintf("!$('updateNotice').classList.contains('hidden')&&$('appVersion').textContent===%q&&$('updateNotes').textContent==='试用更新说明'", appVersion))
 	check("($('quickDownload').click(),true)")
@@ -540,7 +541,22 @@ func TestUI(t *testing.T) {
 	if app.console.Defaults.Span != 5 {
 		t.Fatal("默认值未保存")
 	}
-	check("($('navTask').click(),$('need').value='平台算法如何影响骑手劳动自主性',$('genPlan').click(),true)")
+	check(`(()=>{
+		const root=document.documentElement;
+		const viewport=document.querySelector("main");
+		window.switchFits=false;
+		let fits=true;
+		$("navTask").click();
+		function checkFrame(){
+			fits=fits&&root.scrollWidth===root.clientWidth&&viewport.scrollWidth===viewport.clientWidth;
+			if(viewport.classList.contains("leave")||viewport.classList.contains("enter"))requestAnimationFrame(checkFrame);
+			else window.switchFits=fits;
+		}
+		requestAnimationFrame(checkFrame);
+		return true;
+	})()`)
+	check("window.switchFits")
+	check("($('need').value='平台算法如何影响骑手劳动自主性',$('genPlan').click(),true)")
 	check("!$('sPlan').classList.contains('hidden')&&document.querySelectorAll('.term input').length===2")
 	check("$('limit').value==='40'&&$('start').value===String(new Date().getFullYear()-4)&&$('criteria').value==='关注平台劳动'")
 	snap("3-plan")
@@ -578,7 +594,7 @@ func TestUI(t *testing.T) {
 	app.runner.task.Stage = stageCollect
 	app.runner.live = Live{Problem: "知网的 Edge 窗口被关掉了，点重试会重新打开"}
 	app.runner.mu.Unlock()
-	check("!$('problem').classList.contains('hidden')")
+	check("!$('problem').classList.contains('hidden')&&$('steps').children[2].classList.contains('on')")
 	snap("6-problem")
 	check("($('navConsole').click(),$('clearLocalData').click(),$('cleanupDialog').open)")
 	check(`(()=>{

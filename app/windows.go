@@ -95,11 +95,81 @@ func desktopWindowSize() (uint, uint) {
 	return width, height
 }
 
+// Remove the caption while retaining the window's native resize frame.
+func useClientTitleBar(hwnd uintptr) bool {
+	const (
+		styleIndex   = ^uintptr(15) // GWL_STYLE (-16)
+		caption      = 0x00C00000   // WS_CAPTION
+		refreshFrame = 0x0037       // SWP_FRAMECHANGED | NOMOVE | NOSIZE | NOZORDER | NOACTIVATE
+	)
+	user32 := windows.NewLazySystemDLL("user32.dll")
+	setStyle := user32.NewProc("SetWindowLongW")
+	setPosition := user32.NewProc("SetWindowPos")
+	style, _, _ := user32.NewProc("GetWindowLongW").Call(hwnd, styleIndex)
+	if previous, _, _ := setStyle.Call(hwnd, styleIndex, style&^caption); previous == 0 {
+		return false
+	}
+	if ok, _, _ := setPosition.Call(hwnd, 0, 0, 0, 0, 0, refreshFrame); ok != 0 {
+		return true
+	}
+	setStyle.Call(hwnd, styleIndex, style)
+	setPosition.Call(hwnd, 0, 0, 0, 0, 0, refreshFrame)
+	return false
+}
+
+func desktopWindowCommand(hwnd uintptr, action string) (bool, error) {
+	const (
+		wmClose         = 0x0010
+		wmNCLButtonDown = 0x00A1
+		wmSysCommand    = 0x0112
+		htCaption       = 2
+		scMinimize      = 0xF020
+		scMaximize      = 0xF030
+		scRestore       = 0xF120
+	)
+	user32 := windows.NewLazySystemDLL("user32.dll")
+	zoomed, _, _ := user32.NewProc("IsZoomed").Call(hwnd)
+	var msg, wp, lp uintptr
+	switch action {
+	case "state":
+		return zoomed != 0, nil
+	case "minimize":
+		msg, wp = wmSysCommand, scMinimize
+	case "maximize":
+		msg, wp = wmSysCommand, scMaximize
+		if zoomed != 0 {
+			wp = scRestore
+		}
+	case "close":
+		msg = wmClose
+	case "drag":
+		button, _, _ := user32.NewProc("GetAsyncKeyState").Call(1) // VK_LBUTTON
+		if button&0x8000 == 0 {
+			return zoomed != 0, nil
+		}
+		var point struct{ x, y int32 }
+		if ok, _, err := user32.NewProc("GetCursorPos").Call(uintptr(unsafe.Pointer(&point))); ok == 0 {
+			return false, err
+		}
+		user32.NewProc("ReleaseCapture").Call()
+		msg, wp = wmNCLButtonDown, htCaption
+		lp = uintptr(uint32(uint16(point.x)) | uint32(uint16(point.y))<<16)
+	default:
+		return false, syscall.EINVAL
+	}
+	if ok, _, err := user32.NewProc("PostMessageW").Call(hwnd, msg, wp, lp); ok == 0 {
+		return false, err
+	}
+	return zoomed != 0, nil
+}
+
 // The WebView handles resizing its content when the host window changes size.
-// Handle the host's DPI changes and tick progress from the Windows message loop.
-func watchDesktopWindow(hwnd uintptr, tick func()) error {
+// Handle DPI changes and report window state and progress from the message loop.
+func watchDesktopWindow(hwnd uintptr, tick func(), resize func(maximized bool)) error {
 	const (
 		timerID       = 1
+		wmSize        = 0x0005
+		sizeMaximized = 2
 		wmTimer       = 0x0113
 		wmDPIChanged  = 0x02E0
 		wmNCDestroy   = 0x0082
@@ -114,6 +184,12 @@ func watchDesktopWindow(hwnd uintptr, tick func()) error {
 	defSubclass := comctl.NewProc("DefSubclassProc")
 	proc := windows.NewCallback(func(h, msg, wp, lp, id, ref uintptr) uintptr {
 		switch msg {
+		case wmSize:
+			result, _, _ := defSubclass.Call(h, msg, wp, lp)
+			if resize != nil {
+				resize(wp == sizeMaximized)
+			}
+			return result
 		case wmTimer:
 			if wp == timerID {
 				tick()
