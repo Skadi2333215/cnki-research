@@ -61,16 +61,6 @@ func (p *Paper) Verdict() string {
 
 var yearRE = regexp.MustCompile(`(?:19|20)\d{2}`)
 
-const (
-	stageCollect = "collect"
-	stageScreen  = "screen"
-	stageEnrich  = "enrich"
-	stageExport  = "export"
-	stageDone    = "done"
-)
-
-var nextStage = map[string]string{stageCollect: stageScreen, stageScreen: stageEnrich, stageEnrich: stageExport, stageExport: stageDone}
-
 // enrichScore 以上的文献会打开详情页补全摘要。
 const enrichScore = 60
 
@@ -84,7 +74,7 @@ type Task struct {
 	Profile  Profile
 	Pace     Pace
 	File     string
-	Stage    string
+	Stage    taskStage
 	Finished []string // 已检索完的轮次，标识为 检索词|来源类别
 	Notes    []string // 检索过程中的说明，写入结果文件
 	Papers   []*Paper
@@ -121,7 +111,7 @@ func token() string {
 
 var unsafeName = regexp.MustCompile(`[<>:"/\\|?*\x00-\x1f\s]+`)
 
-func resultFile(folder, need string) string {
+func resultFile(folder, need, id string) string {
 	r := []rune(strings.Trim(unsafeName.ReplaceAllString(need, "_"), "_."))
 	if len(r) > 24 {
 		r = r[:24]
@@ -129,7 +119,7 @@ func resultFile(folder, need string) string {
 	if len(r) == 0 {
 		r = []rune("检索")
 	}
-	return filepath.Join(folder, "文献_"+string(r)+"_"+time.Now().Format("20060102_1504")+".xlsx")
+	return filepath.Join(folder, "文献_"+string(r)+"_"+time.Now().Format("20060102_1504")+"_"+id+".xlsx")
 }
 
 func cleanPlan(p Plan) (Plan, error) {
@@ -162,190 +152,23 @@ func (t *Task) eligible(p *Paper) bool {
 	return (t.Plan.Start == 0 || y >= t.Plan.Start) && (t.Plan.End == 0 || y <= t.Plan.End)
 }
 
-// ---- 运行 ----
-
-// Live 是任务运行时的即时状态，只在内存中。
-type Live struct {
-	Running  bool
-	Activity string
-	Gate     bool   // 正在等用户完成知网验证
-	Problem  string // 任务停在这里，等用户选择重试或用已有结果完成
-	Skipping bool
-}
-
-type Runner struct {
-	mu     sync.Mutex
-	task   *Task
-	live   Live
-	ai     *AI
-	edge   *Edge
-	skip   bool
-	cancel context.CancelFunc
-}
-
-func (r *Runner) set(f func())      { r.mu.Lock(); f(); r.mu.Unlock() }
-func (r *Runner) activity(s string) { r.set(func() { r.live.Activity = s }) }
-func (r *Runner) stopping() bool    { r.mu.Lock(); defer r.mu.Unlock(); return r.skip }
-
-// persist 在锁内保存任务记录。
-func (r *Runner) persist() error {
+func (r *Runner) browser(ctx context.Context) (*Edge, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.task.save()
-}
-
-func (r *Runner) begin(t *Task, key string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.live.Running {
-		return errors.New("当前任务还在进行")
-	}
-	r.task = t
-	r.ai = newAI(t.Profile, key)
-	return r.startLocked()
-}
-
-func (r *Runner) startLocked() error {
-	if r.task == nil {
-		return errors.New("没有进行中的任务")
-	}
-	if r.live.Running {
-		return nil
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	r.cancel = cancel
-	r.skip = false
-	r.live = Live{Running: true, Activity: "准备中"}
-	go r.run(ctx)
-	return nil
-}
-
-func (r *Runner) retry() error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.startLocked()
-}
-
-// skipStage 结束当前步骤，用已有结果进入下一步。
-func (r *Runner) skipStage() error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.task == nil {
-		return errors.New("没有进行中的任务")
-	}
-	if r.live.Running {
-		r.skip = true
-		r.live.Skipping = true
-		return nil
-	}
-	if r.task.Stage == stageCollect && len(r.task.Papers) == 0 {
-		return errors.New("还没有采到文献，无法继续")
-	}
-	if r.task.Stage != stageExport {
-		r.task.Stage = nextStage[r.task.Stage]
-	}
-	return r.startLocked()
-}
-
-func (r *Runner) discard() error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.live.Running {
-		return errors.New("请先等任务停下")
-	}
-	r.task = nil
-	r.live = Live{}
-	r.edge.close()
-	r.edge = nil
-	os.Remove(taskPath())
-	return nil
-}
-
-func (r *Runner) shutdown() {
-	r.mu.Lock()
-	if r.cancel != nil {
-		r.cancel()
-	}
-	e := r.edge
+	edge := r.edge
 	r.mu.Unlock()
-	e.close()
-}
-
-func (r *Runner) run(ctx context.Context) {
-	err := func() (err error) {
-		defer func() {
-			if v := recover(); v != nil {
-				logCrash(v)
-				err = fmt.Errorf("程序内部出错（%v），已采到的结果都保存着，可以点重试", v)
-			}
-		}()
-		for {
-			r.mu.Lock()
-			stage := r.task.Stage
-			r.skip, r.live.Skipping = false, false
-			r.mu.Unlock()
-			if stage == stageDone {
-				return nil
-			}
-			var err error
-			switch stage {
-			case stageCollect:
-				err = r.collect()
-				if err == nil {
-					err = r.export(true)
-				}
-			case stageScreen:
-				err = r.screen(ctx)
-			case stageEnrich:
-				err = r.enrich()
-			case stageExport:
-				err = r.export(false)
-			}
-			if errors.Is(err, errStopped) {
-				err = nil
-			}
-			if err != nil {
-				return err
-			}
-			r.mu.Lock()
-			r.task.Stage = nextStage[stage]
-			err = r.task.save()
-			r.mu.Unlock()
-			if err != nil {
-				return fmt.Errorf("任务记录写不进去：%v", err)
-			}
-		}
-	}()
-	if ctx.Err() != nil {
-		return
+	if edge.alive() {
+		return edge, nil
 	}
-	alive := r.edge.alive()
+	edge.close()
+	r.activity("正在打开 Edge")
+	e, err := openEdge(r.verification, r.stopping)
+	if err != nil {
+		return nil, err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.live.Running, r.live.Gate, r.live.Skipping = false, false, false
-	if err != nil {
-		r.live.Problem = err.Error()
-		if !alive {
-			r.edge.close()
-			r.edge = nil
-		}
-		return
-	}
-	r.live.Problem = ""
-	r.live.Activity = "已完成"
-	os.Remove(taskPath())
-	r.edge.close()
-	r.edge = nil
-}
-
-func (r *Runner) browser() (*Edge, error) {
-	if r.edge.alive() {
-		return r.edge, nil
-	}
-	r.edge.close()
-	r.activity("正在打开 Edge")
-	e, err := openEdge(func(on bool) { r.set(func() { r.live.Gate = on }) }, r.stopping)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
+		e.close()
 		return nil, err
 	}
 	r.edge = e
@@ -353,14 +176,18 @@ func (r *Runner) browser() (*Edge, error) {
 }
 
 // pause 在两次访问之间等待随机秒数，可以被“结束这一步”打断。
-func (r *Runner) pause(label string) error {
+func (r *Runner) pause(ctx context.Context, label string) error {
 	n := r.task.Pace.Min + mrand.IntN(r.task.Pace.Max-r.task.Pace.Min+1)
 	for ; n > 0; n-- {
 		if r.stopping() {
 			return errStopped
 		}
 		r.activity(fmt.Sprintf("%s · 等待 %d 秒", label, n))
-		time.Sleep(time.Second)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
 	}
 	return nil
 }
@@ -376,8 +203,8 @@ func (t *Task) queryCount(q string) int {
 }
 
 // collect 按“检索词 × 来源类别”分轮读取结果列表。每个检索词的所有类别共用相同篇数份额。
-func (r *Runner) collect() error {
-	e, err := r.browser()
+func (r *Runner) collect(ctx context.Context) error {
+	e, err := r.browser(ctx)
 	if err != nil {
 		return err
 	}
@@ -406,7 +233,7 @@ queries:
 			}
 			var note string
 			for attempt := 0; ; attempt++ {
-				note, err = r.collectQuery(e, q, level, qi, quota, seen)
+				note, err = r.collectQuery(ctx, e, q, level, qi, quota, seen)
 				if !errors.Is(err, errRestart) || attempt >= 3 {
 					break
 				}
@@ -442,7 +269,7 @@ queries:
 	return nil
 }
 
-func (r *Runner) collectQuery(e *Edge, q, level string, qi, quota int, seen map[string]bool) (string, error) {
+func (r *Runner) collectQuery(ctx context.Context, e *Edge, q, level string, qi, quota int, seen map[string]bool) (string, error) {
 	t := r.task
 	label := fmt.Sprintf("检索词 %d/%d「%s」", qi+1, len(t.Plan.Queries), q)
 	scope := fmt.Sprintf("「%s」", q)
@@ -455,7 +282,7 @@ func (r *Runner) collectQuery(e *Edge, q, level string, qi, quota int, seen map[
 		return "", nil
 	}
 	if len(t.Finished) > 0 || len(t.Papers) > 0 {
-		if err := r.pause(label); err != nil {
+		if err := r.pause(ctx, label); err != nil {
 			return "", err
 		}
 	}
@@ -496,7 +323,7 @@ func (r *Runner) collectQuery(e *Edge, q, level string, qi, quota int, seen map[
 		if page >= pagesPerQuery {
 			return fmt.Sprintf("%s翻到第 %d 页后停止，收录 %d 篇", scope, page, count), nil
 		}
-		if err := r.pause(label); err != nil {
+		if err := r.pause(ctx, label); err != nil {
 			return "", err
 		}
 		r.activity(fmt.Sprintf("%s · 翻到第 %d 页", label, page+1))
@@ -564,8 +391,12 @@ func (r *Runner) screen(ctx context.Context) error {
 						p.Reason = "AI 没有给出这篇的结果"
 					}
 				}
-				t.save()
+				saveErr := t.save()
 				r.mu.Unlock()
+				if saveErr != nil {
+					once.Do(func() { fatal = fmt.Errorf("任务记录写不进去：%w", saveErr); cancel() })
+					return
+				}
 			}
 		}()
 	}
@@ -590,7 +421,7 @@ func (r *Runner) screen(ctx context.Context) error {
 }
 
 // enrich 为高分文献打开详情页补全摘要。
-func (r *Runner) enrich() error {
+func (r *Runner) enrich(ctx context.Context) error {
 	var todo []*Paper
 	for _, p := range r.task.Papers {
 		if p.Scored && p.Score >= enrichScore && !p.Full && !p.Tried && p.Link != "" {
@@ -600,14 +431,14 @@ func (r *Runner) enrich() error {
 	if len(todo) == 0 {
 		return nil
 	}
-	e, err := r.browser()
+	e, err := r.browser(ctx)
 	if err != nil {
 		return err
 	}
 	for i, p := range todo {
 		label := fmt.Sprintf("补全摘要 %d/%d", i+1, len(todo))
 		if i > 0 {
-			if err := r.pause(label); err != nil {
+			if err := r.pause(ctx, label); err != nil {
 				return err
 			}
 		}
@@ -631,7 +462,7 @@ func (r *Runner) enrich() error {
 }
 
 // export 写结果文件。文件被 Excel 打开时会多等一会儿再报错。
-func (r *Runner) export(collectedOnly bool) error {
+func (r *Runner) export(ctx context.Context, collectedOnly bool) error {
 	r.mu.Lock()
 	t := *r.task
 	t.Papers = slices.Clone(r.task.Papers)
@@ -641,6 +472,12 @@ func (r *Runner) export(collectedOnly bool) error {
 	}
 	var err error
 	for i := range 6 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if collectedOnly && r.stopping() {
+			return errStopped
+		}
 		if err = writeWorkbook(&t, collectedOnly); err == nil {
 			return nil
 		}
@@ -648,7 +485,11 @@ func (r *Runner) export(collectedOnly bool) error {
 			return fmt.Errorf("结果文件写入失败：%v", err)
 		}
 		r.activity(fmt.Sprintf("结果文件正被其他程序打开，关掉后会自动写入（%d/6）", i+1))
-		time.Sleep(3 * time.Second)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(3 * time.Second):
+		}
 	}
 	return errors.New("结果文件正被 Excel 等程序打开，请关掉它再点重试")
 }
@@ -661,7 +502,7 @@ type Brief struct {
 }
 
 type Summary struct {
-	Stage                       string
+	Stage                       taskStage
 	Plan                        Plan
 	Profile                     string
 	File                        string

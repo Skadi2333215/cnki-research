@@ -342,7 +342,7 @@ $("backNeed").onclick=()=>{section("sNeed");setStep(0)};
 $("startTask").onclick=()=>act($("startTask"),async()=>{const d=readPlan();await call("start",{Plan:{Need:d.Need,Criteria:d.Criteria,Queries:d.Queries,Start:d.Start,End:d.End,Limit:d.Limit,Levels:d.Levels},ID:d.ID});await poll()});
 
 /* ---------- 运行与交付 ---------- */
-const STAGE={collect:["采集中","停止采集，开始筛选"],screen:["AI 筛选中","停止筛选，直接导出"],enrich:["补全高分摘要","跳过补全，直接导出"],export:["正在写入结果文件",""],done:["已完成",""]};
+const STAGE={collect:["采集中","停止采集，开始筛选"],preview:["正在写入采集表","继续筛选"],screen:["AI 筛选中","停止筛选，继续补摘要"],enrich:["补全高分摘要","跳过补全，直接导出"],export:["正在写入结果文件",""],done:["已完成",""]};
 function meter(id,done,total,active,text){const m=$(id);m.classList.toggle("idle",!active&&!done);m.querySelector("em").textContent=text??(total?`${done} / ${total}`:"—");m.querySelector("i").style.width=(total?Math.min(100,done/total*100):0)+"%"}
 function item(b,withScore){const score=withScore?`<span class="score v-${esc(b.Verdict)}">${b.Verdict==="待人工审核"?"待审":b.Score}</span>`:"";const title=b.Link?`<a href="#" data-link="${esc(b.Link)}">${esc(b.Title)}</a>`:`<div>${esc(b.Title)}</div>`;const meta=[b.Journal,b.Year||""].filter(Boolean).join(" · ")+(withScore&&b.Reason?" — "+b.Reason:"");return`<li>${score}<div class="t">${title}<div class="m" title="${esc(meta)}">${esc(meta)}</div></div></li>`}
 function renderRun(){const t=S.Task,L=S.Live,st=STAGE[t.Stage]||STAGE.collect;
@@ -351,19 +351,22 @@ function renderRun(){const t=S.Task,L=S.Live,st=STAGE[t.Stage]||STAGE.collect;
   $("retry").textContent=L.Problem&&L.Problem.startsWith("上次的任务")?"接着做":"重试";
   $("stageName").textContent=L.Running?st[0]:(L.Problem?"已暂停":st[0]);
   $("activity").textContent=L.Running?(L.Skipping?"正在结束这一步…":L.Activity):"";
-  const order=["collect","screen","enrich","export","done"],k=order.indexOf(t.Stage);
-  meter("mCollect",t.Collected,k>0?Math.max(t.Collected,1):t.Plan.Limit,k===0,k>0?`${t.Collected} 篇`:`${t.Collected} / ${t.Plan.Limit}`);
+  const order=["collect","screen","enrich","export","done"],k=order.indexOf(t.Stage==="preview"?"collect":t.Stage),collecting=t.Stage==="collect";
+  meter("mCollect",t.Collected,collecting?t.Plan.Limit:Math.max(t.Collected,1),collecting,collecting?`${t.Collected} / ${t.Plan.Limit}`:`${t.Collected} 篇`);
   meter("mScreen",t.Checked,t.ToCheck,k===1);
   meter("mEnrich",t.Enriched,t.ToEnrich,k===2,k<2?"—":t.ToEnrich?`${t.Enriched} / ${t.ToEnrich}`:"无需补全");
-  const sk=$("skip");sk.textContent=st[1];sk.classList.toggle("hidden",!st[1]||!L.Running||L.Skipping);
+  const canSkip=Boolean(st[1]&&(!collecting||t.Collected));
+  const sk=$("skip");sk.textContent=st[1];sk.classList.toggle("hidden",!canSkip||!L.Running||L.Skipping);
+  $("finishNow").classList.toggle("hidden",!canSkip);
   const ranked=k>=1&&t.Top?.length;$("feedTitle").textContent=ranked?"目前得分最高":"刚采到的文献";
   const items=ranked?t.Top:t.Recent;$("feed").innerHTML=items?.length?items.map(b=>item(b,ranked)).join(""):`<li class="empty">还没有文献</li>`;
   setStep(k===0?2:3)}
 function renderDone(){const t=S.Task;$("doneNeed").textContent="研究需求："+t.Plan.Need;$("doneFile").textContent=t.File;$("tHigh").textContent=t.High;$("tMid").textContent=t.Mid;$("tLow").textContent=t.Low;$("tReview").textContent=t.Review;$("top").innerHTML=t.Top?.length?t.Top.map(b=>item(b,true)).join(""):`<li class="empty">没有打分成功的文献，请在文件里人工审核</li>`;setStep(4)}
 document.addEventListener("click",e=>{const a=e.target.closest("[data-link]");if(a){e.preventDefault();call("link",{Folder:a.dataset.link}).catch(()=>{})}});
-$("skip").onclick=()=>act($("skip"),()=>call("skip"));
+function skipStep(){return call("skip",{Stage:S.Task.Stage})}
+$("skip").onclick=()=>act($("skip"),skipStep);
 $("retry").onclick=()=>act($("retry"),()=>call("resume"));
-$("finishNow").onclick=()=>act($("finishNow"),()=>call("skip"));
+$("finishNow").onclick=()=>act($("finishNow"),skipStep);
 $("discard").onclick=()=>{if(confirm("放弃后任务记录会删除，已生成的结果文件保留。确定吗？"))act($("discard"),async()=>{await call("discard");await poll()})};
 $("openFile").onclick=()=>act(null,()=>call("open"));
 $("reveal").onclick=()=>act(null,()=>call("reveal"));

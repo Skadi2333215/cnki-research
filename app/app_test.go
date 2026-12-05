@@ -69,6 +69,13 @@ func testAI(srv *httptest.Server) *AI {
 	return a
 }
 
+func useTestAITransport(t *testing.T, srv *httptest.Server) {
+	t.Helper()
+	previous := http.DefaultTransport
+	http.DefaultTransport = srv.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = previous })
+}
+
 func TestAIPlanScreenAndErrors(t *testing.T) {
 	var fail atomic.Bool
 	srv := fakeAI(t, &fail)
@@ -284,9 +291,9 @@ func waitLive(t *testing.T, r *Runner, done func(Live, *Task) bool) {
 	deadline := time.Now().Add(3 * time.Minute)
 	for time.Now().Before(deadline) {
 		r.mu.Lock()
-		l, task := r.live, r.task
+		ready := done(r.live, r.task)
 		r.mu.Unlock()
-		if done(l, task) {
+		if ready {
 			return
 		}
 		time.Sleep(200 * time.Millisecond)
@@ -304,13 +311,13 @@ func TestRunnerEndToEnd(t *testing.T) {
 	var fail atomic.Bool
 	fail.Store(true) // 先模拟密钥错误，验证任务会停下并能重试
 	ai := fakeAI(t, &fail)
+	useTestAITransport(t, ai)
 	task := &Task{ID: "t", Plan: Plan{Need: "研究数字劳动", Criteria: "标准", Queries: []string{"数字劳动", "验证词", "空词", "单类词"}, Limit: 200, Start: 2018, Levels: []string{"CSSCI", "北大核心"}},
-		File: filepath.Join(t.TempDir(), "中文 结果目录", "结果.xlsx"), Stage: stageCollect}
+		Profile: Profile{Base: ai.URL, Model: "m1"}, File: filepath.Join(t.TempDir(), "中文 结果目录", "结果.xlsx"), Stage: stageCollect}
 	r := &Runner{}
 	if err := r.begin(task, "k"); err != nil {
 		t.Fatal(err)
 	}
-	r.ai = testAI(ai)
 	defer r.shutdown()
 	waitLive(t, r, func(l Live, _ *Task) bool { return !l.Running && l.Problem != "" })
 	r.mu.Lock()
@@ -393,6 +400,7 @@ func TestUI(t *testing.T) {
 	edgeTest(t)
 	isolate(t)
 	srv := fakeAI(t, nil)
+	useTestAITransport(t, srv)
 	exe, _ := findEdge()
 	alloc, end := cd.NewExecAllocator(context.Background(), append([]cd.ExecAllocatorOption{cd.ExecPath(exe), cd.NoFirstRun}, edgeExtra...)...)
 	defer end()
@@ -406,10 +414,6 @@ func TestUI(t *testing.T) {
 	bridge := app.bridge("test")
 	html := desktopHTML("test")
 	if err := cd.Do(ctx, cd.ExposeFunc("desktopCall", func(_ context.Context, in call) (any, error) {
-		if in.Action == "models" || in.Action == "plan" {
-			// 测试服务使用自签名证书，换成测试客户端
-			http.DefaultTransport = srv.Client().Transport
-		}
 		return bridge(in)
 	}), cd.EmulateViewport(1240, 860), cd.Navigate("data:text/html;charset=utf-8;base64,"+base64.StdEncoding.EncodeToString([]byte(html)))); err != nil {
 		t.Fatal(err)

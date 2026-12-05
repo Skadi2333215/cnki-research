@@ -61,6 +61,7 @@ type Planning struct {
 
 type Input struct {
 	Plan     Plan
+	Stage    taskStage
 	Profile  Profile
 	Key      string
 	ID       string
@@ -166,10 +167,8 @@ func (a *App) startTask(in Input) error {
 	if err := os.MkdirAll(c.Folder, 0o755); err != nil {
 		return fmt.Errorf("结果文件夹建不了：%v", err)
 	}
-	t := &Task{ID: token(), Created: time.Now(), Plan: plan, Profile: p, Pace: c.Pace, File: resultFile(c.Folder, plan.Need), Stage: stageCollect}
-	if err := t.save(); err != nil {
-		return fmt.Errorf("任务记录写不进去：%v", err)
-	}
+	id := token()
+	t := &Task{ID: id, Created: time.Now(), Plan: plan, Profile: p, Pace: c.Pace, File: resultFile(c.Folder, plan.Need, id), Stage: stageCollect}
 	return a.runner.begin(t, key)
 }
 
@@ -191,19 +190,9 @@ func (a *App) handle(action string, in Input) (any, error) {
 	case "start":
 		return nil, a.startTask(in)
 	case "resume":
-		r := &a.runner
-		r.mu.Lock()
-		t := r.task
-		r.mu.Unlock()
-		if t == nil {
-			return nil, errors.New("没有进行中的任务")
-		}
-		if r.ai == nil {
-			r.ai = newAI(t.Profile, secret(t.Profile))
-		}
-		return nil, r.retry()
+		return nil, a.runner.retry()
 	case "skip":
-		return nil, a.runner.skipStage()
+		return nil, a.runner.skipStage(in.Stage)
 	case "discard":
 		return nil, a.runner.discard()
 	case "open", "reveal":
