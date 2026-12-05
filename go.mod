@@ -8,6 +8,7 @@ require (
 	github.com/danieljoos/wincred v1.2.3
 	github.com/jchv/go-webview2 v0.0.0-20260205173254-56598839c808
 	github.com/xuri/excelize/v2 v2.11.1
+	golang.org/x/mod v0.42.0
 	golang.org/x/sys v0.50.0
 )
 

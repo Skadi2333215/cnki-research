@@ -1,9 +1,11 @@
 package main
 
 import (
+	"debug/pe"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -53,6 +55,22 @@ func registeredEdgePaths() []string {
 
 func showError(msg, title *uint16) {
 	windows.NewLazySystemDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(msg)), uintptr(unsafe.Pointer(title)), 16)
+}
+
+func nativeWindowsArch() string {
+	var process, native uint16
+	if err := windows.IsWow64Process2(windows.CurrentProcess(), &process, &native); err == nil && native == pe.IMAGE_FILE_MACHINE_ARM64 {
+		return "arm64"
+	}
+	return runtime.GOARCH
+}
+
+func openInBrowser(target string) error {
+	url, err := windows.UTF16PtrFromString(target)
+	if err != nil {
+		return err
+	}
+	return windows.ShellExecute(0, nil, url, nil, nil, 1)
 }
 
 type windowRect struct {

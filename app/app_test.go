@@ -444,6 +444,16 @@ func TestUI(t *testing.T) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	app := newApp()
+	const updateTag = "v0.10.0"
+	const updateURL = releaseURL + "download/" + updateTag + "/CNKI.Research.exe"
+	var checks atomic.Int32
+	app.updates.lookup = func() UpdateView {
+		if checks.Add(1) == 2 {
+			return UpdateView{Current: appVersion, Message: "检查更新失败，请稍后重试。"}
+		}
+		return UpdateView{Current: appVersion, Latest: updateTag, Notes: "试用更新说明", download: updateURL}
+	}
+	var downloadOpened atomic.Bool
 	var cleanupRequested atomic.Bool
 	app.closeForCleanup = func() { cleanupRequested.Store(true) }
 	bridge := app.bridge("test")
@@ -451,6 +461,10 @@ func TestUI(t *testing.T) {
 	if err := cd.Do(ctx, cd.ExposeFunc("desktopCall", func(_ context.Context, in call) (any, error) {
 		if in.Action == "state" {
 			t.Error("页面进度应由桌面主动送出")
+		}
+		if in.Action == "download-update" {
+			downloadOpened.Store(app.updates.state().download == updateURL)
+			return nil, nil
 		}
 		return bridge(in)
 	}), cd.EmulateViewport(1240, 860), cd.Navigate("data:text/html;charset=utf-8;base64,"+base64.StdEncoding.EncodeToString([]byte(html)))); err != nil {
@@ -499,6 +513,17 @@ func TestUI(t *testing.T) {
 	// 没有配置时直接进入控制台并打开编辑器
 	check("!$('consoleView').classList.contains('hidden')&&!$('editor').classList.contains('hidden')")
 	check("document.querySelector('.brand img').naturalWidth === 64")
+	check(fmt.Sprintf("!$('updateNotice').classList.contains('hidden')&&$('appVersion').textContent===%q&&$('updateNotes').textContent==='试用更新说明'", appVersion))
+	check("($('quickDownload').click(),true)")
+	check("!$('quickDownload').disabled")
+	if !downloadOpened.Load() {
+		t.Fatal("下载按钮没有请求对应的发布包")
+	}
+	check("($('dismissUpdate').click(),$('updateNotice').classList.contains('hidden'))")
+	check("($('checkUpdate').click(),true)")
+	check("$('updateStatus').textContent.includes('检查更新失败')&&$('downloadUpdate').classList.contains('hidden')")
+	check("($('checkUpdate').click(),true)")
+	check("!$('downloadUpdate').classList.contains('hidden')&&$('updateNotice').classList.contains('hidden')")
 	snap("1-console-empty")
 	check(fmt.Sprintf("($('preset').value='自定义',$('preset').onchange(),$('pName').value='测试服务',$('pBase').value=%q,$('pModel').value='m1',$('pKey').value='k',$('saveProfile').click(),true)", srv.URL))
 	check("document.querySelectorAll('.profile').length===1&&!!document.querySelector('.tag.def')")

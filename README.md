@@ -20,6 +20,7 @@ EXE 可以放在下载文件夹或其他本机目录。结果默认保存到 Win
 - AI 配置：可以存多套（DeepSeek、通义千问、OpenAI 或自定义兼容服务），一套设为默认。请在软件控制台填写自己的 API Key。密钥保存在本机 Windows 凭据管理器，程序通过 HTTPS 向选定的 AI 服务发送密钥。
 - 新任务默认值：近几年、来源类别、最多收录篇数。
 - 结果文件夹和翻页间隔（默认 2–6 秒）。
+- 软件更新：启动后会在后台检查最新版。控制台可以手动检查、查看更新内容和下载适合本机的版本。
 
 **任务**是一次研究检索，分五步：
 1. 写需求：用一两句话写研究问题，AI 拆出检索词和筛选标准。
@@ -51,5 +52,6 @@ go test ./...
 $env:CNKI_EDGE_TEST=1; go test -count=1 ./...   # 用本地仿造的知网页面跑完整流程和界面
 $env:CNKI_LIVE=1; go test -count=1 -run TestLiveCNKI -v ./...   # 真实知网 + 控制台默认 AI 配置
 New-Item -ItemType Directory -Force dist | Out-Null
-go build -trimpath -ldflags="-s -w -H=windowsgui" -o "dist/知网文献检索.exe" ./app
+$version = 'v0.1.5' # 正式构建时填写对应的 GitHub 发行标签
+go build -trimpath -ldflags="-s -w -H=windowsgui -X main.appVersion=$version" -o "dist/知网文献检索.exe" ./app
 ~~~

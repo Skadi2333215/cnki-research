@@ -47,6 +47,7 @@ type App struct {
 	notice          string // 启动时要告诉用户的事
 	runner          Runner
 	plan            Planning
+	updates         updateChecker
 	closeForCleanup func()
 	cleanupPending  atomic.Bool
 }
@@ -90,6 +91,7 @@ type StateView struct {
 	Live     Live
 	Task     *Summary
 	Planning Planning
+	Update   UpdateView
 }
 
 func (a *App) state() StateView {
@@ -104,6 +106,7 @@ func (a *App) state() StateView {
 	a.mu.Lock()
 	v.Planning = a.plan
 	a.mu.Unlock()
+	v.Update = a.updates.state()
 	return v
 }
 
@@ -196,6 +199,7 @@ func (a *App) handle(action string, in Input) (any, error) {
 	}
 	switch action {
 	case "boot":
+		a.updates.check()
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		n := a.notice
@@ -203,6 +207,11 @@ func (a *App) handle(action string, in Input) (any, error) {
 		return map[string]any{"Console": a.consoleView(), "Notice": n}, nil
 	case "state":
 		return a.state(), nil
+	case "check-update":
+		a.updates.check()
+		return nil, nil
+	case "download-update":
+		return nil, a.updates.download()
 	case "plan":
 		return nil, a.startPlanning(in.Need, in.ID)
 	case "start":
@@ -312,6 +321,9 @@ func (a *App) bridge(secretToken string) func(call) (any, error) {
 func newApp() *App {
 	c, err := loadConsole()
 	a := &App{console: c}
+	a.updates.lookup = func() UpdateView {
+		return lookupUpdate(releaseHTTP, latestRelease, appVersion, nativeWindowsArch())
+	}
 	if err != nil {
 		a.notice = err.Error()
 	}

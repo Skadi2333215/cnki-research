@@ -94,6 +94,9 @@ textarea{resize:vertical;line-height:1.7}
 .banner.problem{background:var(--amber-soft);border:1px solid #E9D4A6;color:#5A3F08}
 .banner .icon{font-size:20px;line-height:1.2}
 .banner .actions{margin-top:12px}
+.update-notice{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:8px 16px;background:var(--navy-tint);border-bottom:1px solid var(--line);flex:none}
+.update-notice strong{flex:1}
+.update-notes{max-height:14em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .pulse{animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.45}}
 .stage-title{display:flex;align-items:baseline;gap:12px;margin-bottom:4px}
@@ -172,6 +175,12 @@ textarea{resize:vertical;line-height:1.7}
   <nav><button id="navTask" class="on">任务</button><button id="navConsole">控制台</button></nav>
   <div class="who" id="who"></div>
 </header>
+<div class="update-notice hidden" id="updateNotice">
+  <strong id="updateNoticeText" role="status"></strong>
+  <button class="btn link" id="viewUpdate">查看更新</button>
+  <button class="btn primary" id="quickDownload">下载新版</button>
+  <button class="btn" id="dismissUpdate">稍后</button>
+</div>
 <main>
 <div class="wrap" id="taskView">
   <div class="steps" id="steps"><div>写需求</div><div>定方案</div><div>采集</div><div>筛选</div><div>交付</div></div>
@@ -308,6 +317,16 @@ textarea{resize:vertical;line-height:1.7}
     <div class="field"><label class="f">翻页间隔</label><div class="row"><input type="number" id="pMin" min="1"><span class="dash">—</span><input type="number" id="pMax" min="1"><span style="flex:0;white-space:nowrap">秒，随机取值</span></div></div>
     <div class="actions"><button class="btn primary" id="saveGeneral">保存</button></div>
   </div>
+  <div class="card" id="softwareUpdate">
+    <h2>软件更新</h2>
+    <p class="sub">当前版本 <span id="appVersion"></span></p>
+    <p id="updateStatus" role="status"></p>
+    <p id="updateNotes" class="update-notes hidden"></p>
+    <div class="actions">
+      <button class="btn" id="checkUpdate">检查更新</button>
+      <button class="btn primary hidden" id="downloadUpdate">下载新版</button>
+    </div>
+  </div>
   <div class="card">
     <h2>本机数据</h2>
     <p class="sub">更换电脑或停止使用前，可以清除设置、已保存的 API Key、任务记录和缓存。已导出的 Excel 会保留。</p>
@@ -412,6 +431,7 @@ function setPlanningBusy(busy){
   button.textContent=busy?"正在生成…":"生成检索方案";
 }
 function render(){
+  renderUpdate();
   const P=S.Planning;
   if(planAfter!==null&&!P.Busy&&P.Seq>planAfter){
     planAfter=null;
@@ -424,6 +444,27 @@ function render(){
   else if(t){section("sRun");renderRun()}
   else if(!$("sRun").classList.contains("hidden")||!$("sDone").classList.contains("hidden")){draft=null;section("sNeed");setStep(0)}
 }
+
+/* ---------- 软件更新 ---------- */
+let lastUpdate="", dismissedVersion="";
+function renderUpdate(){
+  const u=S.Update, snapshot=JSON.stringify(u);
+  if(snapshot===lastUpdate)return;
+  lastUpdate=snapshot;
+  $("appVersion").textContent=u.Current;
+  $("checkUpdate").disabled=u.Checking;
+  $("updateStatus").textContent=u.Checking?"正在检查更新…":u.Latest?"发现新版 "+u.Latest:u.Message;
+  $("updateNotes").textContent=u.Notes;
+  $("updateNotes").classList.toggle("hidden",!u.Notes);
+  $("downloadUpdate").classList.toggle("hidden",!u.Latest);
+  $("updateNoticeText").textContent=u.Latest?"发现新版 "+u.Latest:"";
+  $("updateNotice").classList.toggle("hidden",!u.Latest||u.Latest===dismissedVersion);
+}
+$("checkUpdate").onclick=()=>act(null,()=>call("check-update"));
+$("downloadUpdate").onclick=()=>act($("downloadUpdate"),()=>call("download-update"));
+$("quickDownload").onclick=()=>act($("quickDownload"),()=>call("download-update"));
+$("viewUpdate").onclick=()=>{if(view!=="console")show("console");$("softwareUpdate").scrollIntoView({block:"start"})};
+$("dismissUpdate").onclick=()=>{dismissedVersion=S.Update.Latest;$("updateNotice").classList.add("hidden")};
 
 /* ---------- 控制台 ---------- */
 function renderConsole(){
