@@ -32,11 +32,12 @@ type Defaults struct {
 type Pace struct{ Min, Max int }
 
 type Console struct {
-	Profiles []Profile
-	Active   string
-	Folder   string
-	Pace     Pace
-	Defaults Defaults
+	Profiles     []Profile
+	Active       string
+	Folder       string
+	FolderChosen bool `json:",omitempty"` // 区分用户选择和旧版自动保存的默认目录
+	Pace         Pace
+	Defaults     Defaults
 }
 
 // ProfileView 是给界面看的配置，带上是否已保存密钥。
@@ -63,12 +64,12 @@ var legacyKey = `Software\CNKIResearch`
 func consolePath() string { return filepath.Join(dataDir, "console.json") }
 
 func defaultConsole() Console {
-	documents := windowsFolder("", windows.FOLDERID_Documents)
-	if documents == "" {
-		documents = dataDir
+	desktop := windowsFolder("", windows.FOLDERID_Desktop)
+	if desktop == "" {
+		desktop = filepath.Join(dataDir, "知网检索结果")
 	}
 	return Console{
-		Folder:   filepath.Join(documents, "知网检索结果"),
+		Folder:   desktop,
 		Pace:     Pace{2, 6},
 		Defaults: Defaults{Span: 10, Limit: 100, Levels: []string{"CSSCI"}},
 	}
@@ -76,16 +77,23 @@ func defaultConsole() Console {
 
 func loadConsole() (Console, error) {
 	c := defaultConsole()
+	defaultFolder := c.Folder
 	b, err := os.ReadFile(consolePath())
-	if errors.Is(err, os.ErrNotExist) {
+	switch {
+	case errors.Is(err, os.ErrNotExist):
 		migrateRegistry(&c)
-		return c, nil
-	}
-	if err != nil {
+	case err != nil:
 		return c, err
-	}
-	if err = json.Unmarshal(b, &c); err != nil {
+	case json.Unmarshal(b, &c) != nil:
 		return defaultConsole(), errors.New("控制台设置文件损坏，已恢复默认设置")
+	}
+	documents := windowsFolder("", windows.FOLDERID_Documents)
+	if documents == "" {
+		documents = dataDir
+	}
+	oldDefault := filepath.Join(documents, "知网检索结果")
+	if c.Folder == "" || (!c.FolderChosen && strings.EqualFold(filepath.Clean(c.Folder), oldDefault)) {
+		c.Folder = defaultFolder
 	}
 	return c, nil
 }
@@ -268,6 +276,7 @@ func (c *Console) setGeneral(folder string, pace Pace, d Defaults) error {
 		return errors.New("默认年份范围或篇数不合理")
 	}
 	d.Levels = cleanLevels(d.Levels)
+	c.FolderChosen = c.FolderChosen || c.Folder != folder
 	c.Folder, c.Pace, c.Defaults = folder, pace, d
 	return nil
 }

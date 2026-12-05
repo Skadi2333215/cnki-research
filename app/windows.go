@@ -54,6 +54,75 @@ func registeredEdgePaths() []string {
 func showError(msg, title *uint16) {
 	windows.NewLazySystemDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(msg)), uintptr(unsafe.Pointer(title)), 16)
 }
+
+type windowRect struct {
+	left, top, right, bottom int32
+}
+
+func desktopWindowSize() (uint, uint) {
+	user32 := windows.NewLazySystemDLL("user32.dll")
+	dpi := uintptr(96)
+	if getDPI := user32.NewProc("GetDpiForSystem"); getDPI.Find() == nil {
+		if value, _, _ := getDPI.Call(); value != 0 {
+			dpi = value
+		}
+	}
+	width, height := uint(1240*dpi/96), uint(860*dpi/96)
+	const spiGetWorkArea = 0x0030
+	var work windowRect
+	if ok, _, _ := user32.NewProc("SystemParametersInfoW").Call(spiGetWorkArea, 0, uintptr(unsafe.Pointer(&work)), 0); ok != 0 {
+		width = min(width, uint(work.right-work.left)*95/100)
+		height = min(height, uint(work.bottom-work.top)*95/100)
+	}
+	return width, height
+}
+
+// The WebView handles resizing its content when the host window changes size.
+// Handle the host's DPI changes and tick progress from the Windows message loop.
+func watchDesktopWindow(hwnd uintptr, tick func()) error {
+	const (
+		timerID       = 1
+		wmTimer       = 0x0113
+		wmDPIChanged  = 0x02E0
+		wmNCDestroy   = 0x0082
+		keepZAndFocus = 0x0014 // SWP_NOZORDER | SWP_NOACTIVATE
+	)
+	user32 := windows.NewLazySystemDLL("user32.dll")
+	comctl := windows.NewLazySystemDLL("comctl32.dll")
+	moveMemory := windows.NewLazySystemDLL("ntdll.dll").NewProc("RtlMoveMemory")
+	setPos := user32.NewProc("SetWindowPos")
+	stopTimer := user32.NewProc("KillTimer")
+	removeSubclass := comctl.NewProc("RemoveWindowSubclass")
+	defSubclass := comctl.NewProc("DefSubclassProc")
+	proc := windows.NewCallback(func(h, msg, wp, lp, id, ref uintptr) uintptr {
+		switch msg {
+		case wmTimer:
+			if wp == timerID {
+				tick()
+				return 0
+			}
+		case wmDPIChanged:
+			var r windowRect
+			moveMemory.Call(uintptr(unsafe.Pointer(&r)), lp, unsafe.Sizeof(r))
+			setPos.Call(h, 0, uintptr(r.left), uintptr(r.top), uintptr(r.right-r.left), uintptr(r.bottom-r.top), keepZAndFocus)
+			return 0
+		case wmNCDestroy:
+			stopTimer.Call(h, timerID)
+			removeSubclass.Call(h, ref, id)
+		}
+		result, _, _ := defSubclass.Call(h, msg, wp, lp)
+		return result
+	})
+	if ok, _, err := comctl.NewProc("SetWindowSubclass").Call(hwnd, proc, timerID, proc); ok == 0 {
+		return err
+	}
+	if ok, _, err := user32.NewProc("SetTimer").Call(hwnd, timerID, 500, 0); ok == 0 {
+		removeSubclass.Call(hwnd, proc, timerID)
+		return err
+	}
+	return nil
+}
+
 func pickFolder() (string, error) {
 	dialog := "$d=New-Object Windows.Forms.FolderBrowserDialog; $property='SelectedPath'"
 	cmd := exec.Command("powershell.exe", "-NoProfile", "-STA", "-Command", "Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); "+dialog+"; $owner=New-Object Windows.Forms.Form; $owner.TopMost=$true; if ($d.ShowDialog($owner) -eq 'OK') {[Console]::Write($d.$property)}; $owner.Dispose(); $d.Dispose()")

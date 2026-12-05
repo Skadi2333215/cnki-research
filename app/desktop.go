@@ -3,6 +3,7 @@ package main
 // 桌面外壳：主窗口、界面桥接和程序入口。
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/base64"
@@ -29,8 +30,8 @@ var ui string
 //go:embed assets/logo.png
 var logoPNG []byte
 
-//go:generate go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico assets/logo.ico -o logo_windows_amd64.syso
-//go:generate go run github.com/akavel/rsrc@v0.10.2 -arch arm64 -ico assets/logo.ico -o logo_windows_arm64.syso
+//go:generate go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -manifest assets/windows.manifest -ico assets/logo.ico -o logo_windows_amd64.syso
+//go:generate go run github.com/akavel/rsrc@v0.10.2 -arch arm64 -manifest assets/windows.manifest -ico assets/logo.ico -o logo_windows_arm64.syso
 
 // Windows 图标组的资源 ID，由 rsrc 生成。
 const appIconID = 1
@@ -104,6 +105,23 @@ func (a *App) state() StateView {
 	v.Planning = a.plan
 	a.mu.Unlock()
 	return v
+}
+
+// publishState runs on the window thread. Send only changed snapshots so the
+// page can keep rendering progress even when its own timers are throttled.
+func (a *App) publishState(eval func(string)) func() {
+	var previous []byte
+	return func() {
+		if a.cleanupPending.Load() {
+			return
+		}
+		state, err := json.Marshal(a.state())
+		if err != nil || bytes.Equal(previous, state) {
+			return
+		}
+		previous = state
+		eval("window.receiveResearchState?.(" + string(state) + ")")
+	}
 }
 
 func (a *App) aiFor(id string) (*AI, error) {
@@ -357,10 +375,11 @@ func main() {
 		return
 	}
 	defer release()
+	width, height := desktopWindowSize()
 	w := webview.NewWithOptions(webview.WebViewOptions{
 		AutoFocus:     true,
 		DataPath:      filepath.Join(cache, "WebView2"),
-		WindowOptions: webview.WindowOptions{Title: "知网文献检索", Width: 1240, Height: 860, Center: true, IconId: appIconID},
+		WindowOptions: webview.WindowOptions{Title: "知网文献检索", Width: width, Height: height, Center: true, IconId: appIconID},
 	})
 	if w == nil {
 		alert("无法创建主窗口，请安装 Microsoft Edge WebView2 运行时。")
@@ -370,8 +389,24 @@ func main() {
 	app := newApp()
 	app.closeForCleanup = w.Destroy
 	key := token()
-	if err := w.Bind("desktopCall", app.bridge(key)); err != nil {
+	bridge := app.bridge(key)
+	var publish func()
+	if err := w.Bind("desktopCall", func(c call) (any, error) {
+		out, err := bridge(c)
+		if err == nil && c.Action == "boot" {
+			publish = app.publishState(w.Eval)
+		}
+		return out, err
+	}); err != nil {
 		alert(err.Error())
+		return
+	}
+	if err := watchDesktopWindow(uintptr(w.Window()), func() {
+		if publish != nil {
+			publish()
+		}
+	}); err != nil {
+		alert(fmt.Sprintf("无法启动桌面窗口：%v", err))
 		return
 	}
 	w.SetHtml(desktopHTML(key))

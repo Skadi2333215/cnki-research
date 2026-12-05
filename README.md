@@ -12,7 +12,7 @@
 
 仓库也提供与发行版一致的备用下载。[Windows x64](https://raw.githubusercontent.com/Skadi2333215/cnki-research/main/dist/CNKI%20Research.exe) · [Windows ARM64](https://raw.githubusercontent.com/Skadi2333215/cnki-research/main/dist/CNKI%20Research%20ARM64.exe)
 
-EXE 可以放在下载文件夹或其他本机目录。结果默认保存到 Windows「文档」下的「知网检索结果」文件夹，也可以在控制台选择其他可写入的目录。
+EXE 可以放在下载文件夹或其他本机目录。结果默认保存到 Windows 桌面，也可以在控制台选择其他可写入的目录。
 
 ## 两个入口
 

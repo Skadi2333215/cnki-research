@@ -17,6 +17,7 @@ import (
 
 	cd "github.com/chromedp/chromedp"
 	"github.com/xuri/excelize/v2"
+	"golang.org/x/sys/windows"
 )
 
 func isolate(t *testing.T) {
@@ -172,6 +173,36 @@ func TestConsoleProfiles(t *testing.T) {
 	if err := c.deleteProfile(id); err != nil || c.Active != "" || secret(p) != "" {
 		t.Fatal("删除配置应同时删除密钥")
 	}
+}
+
+func TestConsoleResultFolder(t *testing.T) {
+	isolate(t)
+	desktop, err := windows.KnownFolderPath(windows.FOLDERID_Desktop, windows.KF_FLAG_DONT_VERIFY)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertFolder := func(want string) Console {
+		t.Helper()
+		c, err := loadConsole()
+		if err != nil || c.Folder != want {
+			t.Fatalf("结果目录 = %q，期望 %q，错误：%v", c.Folder, want, err)
+		}
+		return c
+	}
+	c := assertFolder(desktop)
+	oldFolder := filepath.Join(windowsFolder("", windows.FOLDERID_Documents), "知网检索结果")
+	c.Folder = oldFolder
+	if err := saveConsole(c); err != nil {
+		t.Fatal(err)
+	}
+	c = assertFolder(desktop)
+	if err := c.setGeneral(oldFolder, c.Pace, c.Defaults); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveConsole(c); err != nil {
+		t.Fatal(err)
+	}
+	assertFolder(oldFolder)
 }
 
 func TestPlanRules(t *testing.T) {
@@ -418,10 +449,33 @@ func TestUI(t *testing.T) {
 	bridge := app.bridge("test")
 	html := desktopHTML("test")
 	if err := cd.Do(ctx, cd.ExposeFunc("desktopCall", func(_ context.Context, in call) (any, error) {
+		if in.Action == "state" {
+			t.Error("页面进度应由桌面主动送出")
+		}
 		return bridge(in)
 	}), cd.EmulateViewport(1240, 860), cd.Navigate("data:text/html;charset=utf-8;base64,"+base64.StdEncoding.EncodeToString([]byte(html)))); err != nil {
 		t.Fatal(err)
 	}
+	publish := app.publishState(func(script string) {
+		if _, err := evalJS[bool](ctx, script+"; true"); err != nil && ctx.Err() == nil {
+			t.Error(err)
+		}
+	})
+	publisherDone := make(chan struct{})
+	go func() {
+		defer close(publisherDone)
+		ticker := time.NewTicker(100 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				publish()
+			}
+		}
+	}()
+	defer func() { cancel(); <-publisherDone }()
 	check := func(js string) {
 		t.Helper()
 		deadline := time.Now().Add(8 * time.Second)
@@ -448,6 +502,13 @@ func TestUI(t *testing.T) {
 	snap("1-console-empty")
 	check(fmt.Sprintf("($('preset').value='自定义',$('preset').onchange(),$('pName').value='测试服务',$('pBase').value=%q,$('pModel').value='m1',$('pKey').value='k',$('saveProfile').click(),true)", srv.URL))
 	check("document.querySelectorAll('.profile').length===1&&!!document.querySelector('.tag.def')")
+	check(`(()=>{
+		const years=$("dSpan"), count=$("dLimit");
+		const input=years.getBoundingClientRect(), limit=count.getBoundingClientRect();
+		const unit=years.nextElementSibling.getBoundingClientRect();
+		return input.top===limit.top&&unit.left>=input.right&&unit.right<limit.left
+			&&$("dSpanHint").getBoundingClientRect().top>=unit.bottom;
+	})()`)
 	snap("2-console")
 	check("($('dSpan').value='5',$('dLimit').value='40',$('saveGeneral').click(),true)")
 	check("C.Defaults.Limit===40")
@@ -469,11 +530,24 @@ func TestUI(t *testing.T) {
 	app.runner.mu.Unlock()
 	check("!$('sRun').classList.contains('hidden')&&!$('gate').classList.contains('hidden')&&$('skip').textContent.includes('停止筛选')")
 	snap("4-running")
+	if _, err := cd.Run(ctx, cd.EmulateViewport(480, 560, cd.EmulateScale(1.5))); err != nil {
+		t.Fatal(err)
+	}
+	check("devicePixelRatio===1.5&&getComputedStyle(document.body).fontSize==='15px'&&getComputedStyle($('sRun').querySelector('.grid')).gridTemplateColumns.split(' ').length===1")
+	check("document.querySelector('main').scrollWidth===document.querySelector('main').clientWidth")
+	snap("4-running-narrow")
+	app.runner.set(func() {
+		app.runner.task.Papers[1].Checked = true
+		app.runner.live.Gate = false
+		app.runner.live.Activity = "正在生成筛选结果"
+	})
+	check("$('gate').classList.contains('hidden')&&$('mScreen').querySelector('em').textContent==='2 / 2'&&$('activity').textContent==='正在生成筛选结果'")
 	app.runner.mu.Lock()
 	app.runner.task.Stage = stageDone
 	app.runner.live = Live{}
 	app.runner.mu.Unlock()
 	check("!$('sDone').classList.contains('hidden')&&$('tHigh').textContent==='1'")
+	check("getComputedStyle(document.querySelector('.tiles')).gridTemplateColumns.split(' ').length===2&&document.querySelector('main').scrollWidth===document.querySelector('main').clientWidth")
 	snap("5-done")
 	app.runner.mu.Lock()
 	app.runner.task.Stage = stageCollect
@@ -482,6 +556,11 @@ func TestUI(t *testing.T) {
 	check("!$('problem').classList.contains('hidden')")
 	snap("6-problem")
 	check("($('navConsole').click(),$('clearLocalData').click(),$('cleanupDialog').open)")
+	check(`(()=>{
+		const years=$("dSpan"), count=$("dLimit");
+		return years.nextElementSibling.getBoundingClientRect().right<=years.parentElement.getBoundingClientRect().right
+			&&count.getBoundingClientRect().top>$("dSpanHint").getBoundingClientRect().bottom;
+	})()`)
 	check("document.activeElement === $('cancelCleanup')")
 	check("($('cancelCleanup').click(),!$('cleanupDialog').open)")
 	if cleanupRequested.Load() {
