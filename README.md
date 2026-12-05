@@ -52,6 +52,6 @@ go test ./...
 $env:CNKI_EDGE_TEST=1; go test -count=1 ./...   # 用本地仿造的知网页面跑完整流程和界面
 $env:CNKI_LIVE=1; go test -count=1 -run TestLiveCNKI -v ./...   # 真实知网 + 控制台默认 AI 配置
 New-Item -ItemType Directory -Force dist | Out-Null
-$version = 'v0.1.6' # 正式构建时填写对应的 GitHub 发行标签
+$version = 'v0.1.7' # 正式构建时填写对应的 GitHub 发行标签
 go build -trimpath -ldflags="-s -w -H=windowsgui -X main.appVersion=$version" -o "dist/知网文献检索.exe" ./app
 ~~~
