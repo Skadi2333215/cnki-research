@@ -21,6 +21,9 @@ import (
 
 var searchURL = "https://kns.cnki.net/kns8s/defaultresult/index?kw="
 
+// Edge may relaunch itself on Windows and drop its startup connection.
+const edgeSkipCompatRelaunch = "edge-skip-compat-layer-relaunch"
+
 // edgeExtra 供测试追加浏览器参数。
 var edgeExtra []cd.ExecAllocatorOption
 
@@ -51,7 +54,7 @@ func findEdge() (string, error) {
 	return "", errors.New("没有找到 Microsoft Edge")
 }
 
-func openEdge(gate func(bool), stop func() bool) (*Edge, error) {
+func openEdge(parent context.Context, gate func(bool), stop func() bool) (*Edge, error) {
 	exe, err := findEdge()
 	if err != nil {
 		return nil, err
@@ -60,24 +63,33 @@ func openEdge(gate func(bool), stop func() bool) (*Edge, error) {
 	if cache == "" {
 		return nil, errors.New("无法找到 Windows 用户缓存文件夹")
 	}
-	alloc, a := cd.NewExecAllocator(context.Background(), append([]cd.ExecAllocatorOption{
+	lifetime, cancel := context.WithCancel(parent)
+	alloc, a := cd.NewExecAllocator(lifetime, append([]cd.ExecAllocatorOption{
 		cd.ExecPath(exe), cd.NoFirstRun, cd.NoDefaultBrowserCheck,
 		cd.UserDataDir(filepath.Join(cache, "Edge")),
 		remote.WebSocket, cd.Flag("remote-debugging-port", "0"),
-		cd.Flag("disable-blink-features", "AutomationControlled"),
+		cd.Flag(edgeSkipCompatRelaunch, true),
 		cd.WindowSize(1280, 900),
 	}, edgeExtra...)...)
 	ctx, b := cd.NewContext(alloc)
-	if err := cd.Do(ctx, cd.Navigate("about:blank")); err != nil {
+	closeEdge := func() { cancel(); b(); a() }
+	// The first Run starts Edge and attaches to its tab. Cancel the browser
+	// only if startup hangs so a successful session can outlive the timer.
+	startup := time.AfterFunc(20*time.Second, cancel)
+	_, err = cd.Run(ctx, cd.Evaluate[bool]("true"))
+	if !startup.Stop() {
+		closeEdge()
+		return nil, errors.New("Edge 启动超时，点重试会重新打开知网")
+	}
+	if err != nil {
 		debugLog("edge startup: %v", err)
-		b()
-		a()
+		closeEdge()
 		if strings.Contains(err.Error(), "exit") || strings.Contains(err.Error(), "websocket") {
 			return nil, errors.New("Edge 没能启动。如果上一次的知网窗口还开着，请先关掉它再重试")
 		}
 		return nil, fmt.Errorf("Edge 没能启动：%v", err)
 	}
-	return &Edge{ctx: ctx, cancel: func() { b(); a() }, gate: gate, stop: stop}, nil
+	return &Edge{ctx: ctx, cancel: closeEdge, gate: gate, stop: stop}, nil
 }
 
 func (e *Edge) close() {

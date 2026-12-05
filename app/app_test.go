@@ -322,7 +322,11 @@ func TestRunnerEndToEnd(t *testing.T) {
 	waitLive(t, r, func(l Live, _ *Task) bool { return !l.Running && l.Problem != "" })
 	r.mu.Lock()
 	stage, n, problem := task.Stage, len(task.Papers), r.live.Problem
+	pausedEdge := r.edge
 	r.mu.Unlock()
+	if pausedEdge != nil {
+		t.Fatal("任务失败后应先关闭旧 Edge，再允许重试")
+	}
 	if stage != stageScreen || n != 75 || !strings.Contains(problem, "密钥") {
 		t.Fatalf("阶段 %s，篇数 %d，问题 %s", stage, n, problem)
 	}
@@ -402,7 +406,7 @@ func TestUI(t *testing.T) {
 	srv := fakeAI(t, nil)
 	useTestAITransport(t, srv)
 	exe, _ := findEdge()
-	alloc, end := cd.NewExecAllocator(context.Background(), append([]cd.ExecAllocatorOption{cd.ExecPath(exe), cd.NoFirstRun}, edgeExtra...)...)
+	alloc, end := cd.NewExecAllocator(context.Background(), append([]cd.ExecAllocatorOption{cd.ExecPath(exe), cd.NoFirstRun, cd.Flag(edgeSkipCompatRelaunch, true)}, edgeExtra...)...)
 	defer end()
 	ctx, stop := cd.NewContext(alloc)
 	defer stop()

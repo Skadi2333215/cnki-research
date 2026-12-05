@@ -161,7 +161,7 @@ func (r *Runner) browser(ctx context.Context) (*Edge, error) {
 	}
 	edge.close()
 	r.activity("正在打开 Edge")
-	e, err := openEdge(r.verification, r.stopping)
+	e, err := openEdge(ctx, r.verification, r.stopping)
 	if err != nil {
 		return nil, err
 	}

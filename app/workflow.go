@@ -185,6 +185,14 @@ func (r *Runner) shutdown() {
 
 func (r *Runner) run(ctx context.Context) {
 	err := r.execute(ctx)
+	// Release the browser before making retry available, even if Edge still
+	// responds to scripts while its page is stuck.
+	r.mu.Lock()
+	edge := r.edge
+	r.edge = nil
+	r.mu.Unlock()
+	edge.close()
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	canceled := ctx.Err() != nil
@@ -200,8 +208,6 @@ func (r *Runner) run(ctx context.Context) {
 	}
 	r.live.Activity = "已完成"
 	os.Remove(taskPath())
-	r.edge.close()
-	r.edge = nil
 }
 
 func (r *Runner) execute(ctx context.Context) (err error) {
