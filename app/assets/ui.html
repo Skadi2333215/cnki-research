@@ -336,8 +336,8 @@ textarea{resize:vertical;line-height:1.75}
 .profile{display:flex;align-items:center;gap:14px;border:1px solid var(--line);border-radius:16px;padding:13px 15px;background:#FFFEFB;transition:border-color .6s,background .6s,transform .9s var(--ease),box-shadow .9s var(--ease);animation:rise .9s var(--ease) both}
 .profile:hover{border-color:var(--line2);transform:translateY(-2px);box-shadow:0 14px 28px -18px rgba(90,60,20,.45)}
 .profile.active{border-color:#A9C2EC;background:var(--lapis-tint)}
-.profile .av{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font:18px/1 var(--serif);background:#EFE2C4;color:var(--ink2)}
-.profile.active .av{background:var(--lapis2);color:#fff}
+.profile .av{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:#fff;border:1px solid var(--line);color:var(--ink2)}
+.profile .av img,.profile .av svg{width:24px;height:24px}
 .profile .t{flex:1;min-width:0}
 .profile .t b{font-weight:600;overflow-wrap:anywhere}
 .profile .t div{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -600,7 +600,7 @@ textarea{resize:vertical;line-height:1.75}
     <div class="profiles" id="profiles"></div>
     <div class="editor hidden" id="editor">
       <div class="two">
-        <div class="field"><label class="f" for="preset">服务商</label><select id="preset"><option>DeepSeek</option><option>通义千问</option><option>OpenAI</option><option>自定义</option></select></div>
+        <div class="field"><label class="f" for="preset">服务商</label><select id="preset"></select></div>
         <div class="field"><label class="f" for="pName">名称</label><input type="text" id="pName"></div>
       </div>
       <div class="field"><label class="f" for="pBase">服务地址</label><input type="text" id="pBase" placeholder="https://"></div>
@@ -665,7 +665,21 @@ textarea{resize:vertical;line-height:1.75}
 const KEY="__DESKTOP_KEY__";
 const $=id=>document.getElementById(id);
 const LEVELS=["CSSCI","北大核心"];
-const PRESETS={DeepSeek:["https://api.deepseek.com","deepseek-flash"],通义千问:["https://dashscope.aliyuncs.com/compatible-mode/v1","qwen-plus"],OpenAI:["https://api.openai.com/v1","gpt-4o-mini"],自定义:["",""]};
+const PROVIDER_ICONS=__PROVIDER_ICONS__;
+const PRESETS=[
+  {name:"DeepSeek",base:"https://api.deepseek.com",model:"deepseek-flash",icon:"deepseek-color"},
+  {name:"通义千问",base:"https://dashscope.aliyuncs.com/compatible-mode/v1",model:"qwen-plus",icon:"qwen-color",
+    hosts:["dashscope-intl.aliyuncs.com","dashscope-us.aliyuncs.com","cn-hongkong.dashscope.aliyuncs.com"]},
+  {name:"Kimi（月之暗面）",base:"https://api.moonshot.cn/v1",model:"kimi-k3.1-pro",icon:"kimi-color",hosts:["api.moonshot.ai"]},
+  {name:"智谱 GLM",base:"https://open.bigmodel.cn/api/paas/v4",model:"glm-4.7-flash",icon:"zhipu-color",hosts:["api.z.ai"]},
+  {name:"硅基流动",base:"https://api.siliconflow.cn/v1",model:"deepseek-ai/DeepSeek-V3.2",icon:"siliconcloud-color",hosts:["api.siliconflow.com"]},
+  {name:"火山方舟（豆包）",base:"https://ark.cn-beijing.volces.com/api/v3",model:"doubao-seed-2-1-lite-260915",icon:"volcengine-color"},
+  {name:"OpenAI",base:"https://api.openai.com/v1",model:"gpt-4o-mini",icon:"openai"},
+  {name:"Google Gemini",base:"https://generativelanguage.googleapis.com/v1beta/openai",model:"gemini-3.5-flash-lite",icon:"gemini-color"},
+  {name:"Mistral AI",base:"https://api.mistral.ai/v1",model:"mistral-small-latest",icon:"mistral-color"},
+  {name:"Groq",base:"https://api.groq.com/openai/v1",model:"openai/gpt-oss-20b",icon:"groq"},
+  {name:"OpenRouter",base:"https://openrouter.ai/api/v1",model:"openai/gpt-4o-mini",icon:"openrouter"}
+];
 let C=null, S=null, draft=null, editing=null, planAfter=null, view="task";
 const mainEl=document.querySelector("main");
 
@@ -914,10 +928,29 @@ $("viewUpdate").onclick=async()=>{if(view!=="console")await show("console");$("s
 $("dismissUpdate").onclick=()=>{dismissedVersion=S.Update.Latest;$("updateNotice").classList.add("hidden")};
 
 /* ---------- 控制台 ---------- */
+const presetSelect=$("preset");
+const customPreset="自定义";
+const modelHint="填好地址和密钥后，可以从服务商读取可用模型。";
+for(const {name} of PRESETS) presetSelect.add(new Option(name));
+presetSelect.add(new Option(customPreset));
+
+function providerOf(base){
+  let url;
+  try{url=new URL(base)}catch{return}
+  if(url.protocol!=="https:"||url.port||url.username||url.password)return;
+  return PRESETS.find(p=>url.hostname===new URL(p.base).hostname||p.hosts?.includes(url.hostname));
+}
+function profileIcon(base){
+  const provider=providerOf(base);
+  const icon=provider&&PROVIDER_ICONS[provider.icon];
+  return icon
+    ? `<img src="${icon}" alt="${esc(provider.name)}">`
+    : '<svg viewBox="0 0 24 24" role="img" aria-label="自定义服务" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="6" rx="2"/><rect x="4" y="13" width="16" height="6" rx="2"/><path d="M8 8h.1M8 16h.1M12 8h4m-4 8h4"/></svg>';
+}
 function renderConsole(){
   const box=$("profiles");box.innerHTML=C.Profiles.length?"":`<div class="empty">还没有 AI 配置。新增一套才能生成检索方案和筛选文献。</div>`;
   for(const p of C.Profiles){const d=document.createElement("div");d.className="profile"+(p.ID===C.Active?" active":"");
-    d.innerHTML=`<div class="av">${esc([...(p.Name||"?")][0].toUpperCase())}</div><div class="t"><b>${esc(p.Name)}</b>${p.ID===C.Active?'<span class="tag def">默认</span>':""}${p.HasKey?"":'<span class="tag warn">缺密钥</span>'}<div>${esc(p.Model)} · ${esc(p.Base)}</div></div>${p.ID===C.Active?"":'<button class="btn" data-a="active">设为默认</button>'}<button class="btn" data-a="edit">编辑</button><button class="btn danger" data-a="del">删除</button>`;
+    d.innerHTML=`<div class="av">${profileIcon(p.Base)}</div><div class="t"><b>${esc(p.Name)}</b>${p.ID===C.Active?'<span class="tag def">默认</span>':""}${p.HasKey?"":'<span class="tag warn">缺密钥</span>'}<div>${esc(p.Model)} · ${esc(p.Base)}</div></div>${p.ID===C.Active?"":'<button class="btn" data-a="active">设为默认</button>'}<button class="btn" data-a="edit">编辑</button><button class="btn danger" data-a="del">删除</button>`;
     d.querySelectorAll("button").forEach(b=>b.onclick=()=>{const a=b.dataset.a;
       if(a==="edit")openEditor(p);
       if(a==="active")act(b,async()=>{C=await call("profile-active",{ID:p.ID});syncConsole()});
@@ -926,13 +959,23 @@ function renderConsole(){
   $("dSpan").value=C.Defaults.Span;$("dLimit").value=C.Defaults.Limit;chips($("dLevels"),C.Defaults.Levels||[]);
   $("folder").value=C.Folder;$("pMin").value=C.Pace.Min;$("pMax").value=C.Pace.Max}
 function syncConsole(){renderConsole();profileOptions($("needProfile"));if(draft)profileOptions($("planProfile"),draft.ID)}
-function presetOf(base){for(const[k,v]of Object.entries(PRESETS))if(v[0]&&v[0]===base)return k;return"自定义"}
-function openEditor(p){editing=p||{ID:"",Name:"DeepSeek",Base:PRESETS.DeepSeek[0],Model:PRESETS.DeepSeek[1],HasKey:false};
-  $("preset").value=presetOf(editing.Base);$("pName").value=editing.Name;$("pBase").value=editing.Base;$("pModel").value=editing.Model;$("pKey").value="";
-  $("pKey").placeholder=editing.HasKey?"已保存，留空表示不修改":"粘贴服务商提供的 API Key";$("modelList").innerHTML="";$("modelHint").textContent="填好地址和密钥后，可以从服务商读取可用模型。";
+function openEditor(p){
+  const {name,base,model}=PRESETS[0];
+  editing=p||{ID:"",Name:name,Base:base,Model:model,HasKey:false};
+  presetSelect.value=providerOf(editing.Base)?.name??customPreset;
+  $("pName").value=editing.Name;$("pBase").value=editing.Base;$("pModel").value=editing.Model;$("pKey").value="";
+  $("pKey").placeholder=editing.HasKey?"已保存，留空表示不修改":"粘贴服务商提供的 API Key";$("modelList").innerHTML="";$("modelHint").textContent=modelHint;
   $("editor").classList.remove("hidden");$("addProfile").classList.add("hidden");$("pName").focus()}
 function closeEditor(){editing=null;$("editor").classList.add("hidden");$("addProfile").classList.remove("hidden")}
-$("preset").onchange=()=>{const v=PRESETS[$("preset").value];if($("preset").value!=="自定义"){$("pBase").value=v[0];$("pModel").value=v[1];if(!editing.ID||Object.keys(PRESETS).includes($("pName").value))$("pName").value=$("preset").value}};
+presetSelect.onchange=()=>{
+  const preset=PRESETS.find(p=>p.name===presetSelect.value);
+  if(!preset)return;
+  $("pBase").value=preset.base;
+  $("pModel").value=preset.model;
+  if(!editing.ID||PRESETS.some(p=>p.name===$("pName").value))$("pName").value=preset.name;
+  $("modelList").innerHTML="";
+  $("modelHint").textContent=modelHint;
+};
 $("addProfile").onclick=()=>openEditor(null);$("cancelProfile").onclick=closeEditor;
 const editorProfile=()=>({ID:editing.ID,Name:$("pName").value,Base:$("pBase").value,Model:$("pModel").value});
 $("fetchModels").onclick=()=>act($("fetchModels"),async()=>{const list=await call("models",{Profile:editorProfile(),Key:$("pKey").value});$("modelList").innerHTML=list.map(m=>`<option value="${esc(m)}">`).join("");$("modelHint").textContent=list.length?`可用模型：${list.join("、")}`:"服务商没有返回模型列表，请手动填写。";if(list.length&&!list.includes($("pModel").value))$("pModel").value=list[0]});

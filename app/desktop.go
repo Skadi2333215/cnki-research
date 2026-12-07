@@ -5,7 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
-	_ "embed"
+	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -30,6 +30,11 @@ var ui string
 //go:embed assets/logo.png
 var logoPNG []byte
 
+// Brand artwork from https://github.com/lobehub/lobe-icons.
+//
+//go:embed assets/ai-providers/*.svg
+var providerIcons embed.FS
+
 //go:generate go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -manifest assets/windows.manifest -ico assets/logo.ico -o logo_windows_amd64.syso
 //go:generate go run github.com/akavel/rsrc@v0.10.2 -arch arm64 -manifest assets/windows.manifest -ico assets/logo.ico -o logo_windows_arm64.syso
 
@@ -38,7 +43,19 @@ const appIconID = 1
 
 func desktopHTML(key string) string {
 	logo := "data:image/png;base64," + base64.StdEncoding.EncodeToString(logoPNG)
-	return strings.NewReplacer("__DESKTOP_KEY__", key, "__APP_LOGO__", logo).Replace(ui)
+	const iconDir = "assets/ai-providers"
+	files, _ := providerIcons.ReadDir(iconDir)
+	icons := make(map[string]string, len(files))
+	for _, file := range files {
+		svg, _ := providerIcons.ReadFile(iconDir + "/" + file.Name())
+		icons[strings.TrimSuffix(file.Name(), ".svg")] = "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(svg)
+	}
+	iconJSON, _ := json.Marshal(icons)
+	return strings.NewReplacer(
+		"__DESKTOP_KEY__", key,
+		"__APP_LOGO__", logo,
+		"__PROVIDER_ICONS__", string(iconJSON),
+	).Replace(ui)
 }
 
 type App struct {

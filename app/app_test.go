@@ -514,6 +514,8 @@ func TestUI(t *testing.T) {
 	check("!$('consoleView').classList.contains('hidden')&&!$('editor').classList.contains('hidden')")
 	check("$('steps').querySelector('.on')===$('steps').firstElementChild")
 	check("document.querySelector('.brand img').naturalWidth === 64")
+	check(`Array.from($("preset").options).some(o=>o.value==="硅基流动")
+		&&($("preset").value="硅基流动",$("preset").onchange(),$("pBase").value==="https://api.siliconflow.cn/v1"&&$("pModel").value==="deepseek-ai/DeepSeek-V3.2")`)
 	check(fmt.Sprintf("!$('updateNotice').classList.contains('hidden')&&$('appVersion').textContent===%q&&$('updateNotes').textContent==='试用更新说明'", appVersion))
 	check("($('quickDownload').click(),true)")
 	check("!$('quickDownload').disabled")
@@ -527,7 +529,7 @@ func TestUI(t *testing.T) {
 	check("!$('downloadUpdate').classList.contains('hidden')&&$('updateNotice').classList.contains('hidden')")
 	snap("1-console-empty")
 	check(fmt.Sprintf("($('preset').value='自定义',$('preset').onchange(),$('pName').value='测试服务',$('pBase').value=%q,$('pModel').value='m1',$('pKey').value='k',$('saveProfile').click(),true)", srv.URL))
-	check("document.querySelectorAll('.profile').length===1&&!!document.querySelector('.tag.def')")
+	check("document.querySelectorAll('.profile').length===1&&!!document.querySelector('.tag.def')&&!!document.querySelector('.profile .av svg')")
 	check(`(()=>{
 		const years=$("dSpan"), count=$("dLimit");
 		const input=years.getBoundingClientRect(), limit=count.getBoundingClientRect();
@@ -596,6 +598,18 @@ func TestUI(t *testing.T) {
 	app.runner.mu.Unlock()
 	check("!$('problem').classList.contains('hidden')&&$('steps').children[2].classList.contains('on')")
 	snap("6-problem")
+	check("($('navConsole').click(),true)")
+	check("!$('consoleView').classList.contains('hidden')")
+	check(`(()=>{
+		$("addProfile").click();
+		$("preset").value="硅基流动";
+		$("preset").onchange();
+		$("pName").value="我的文献助手";
+		$("pKey").value="k";
+		$("saveProfile").click();
+		return true;
+	})()`)
+	check(`Array.from($("profiles").querySelectorAll(".profile")).some(p=>p.querySelector("b").textContent==="我的文献助手"&&p.querySelector(".av img")?.alt==="硅基流动"&&p.querySelector(".av img").naturalWidth>0)`)
 	check("($('navConsole').click(),$('clearLocalData').click(),$('cleanupDialog').open)")
 	check(`(()=>{
 		const years=$("dSpan"), count=$("dLimit");
