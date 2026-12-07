@@ -51,7 +51,20 @@ EXE 可以放在下载文件夹或其他本机目录。结果默认保存到 Win
 go test ./...
 $env:CNKI_EDGE_TEST=1; go test -count=1 ./...   # 用本地仿造的知网页面跑完整流程和界面
 $env:CNKI_LIVE=1; go test -count=1 -run TestLiveCNKI -v ./...   # 真实知网 + 控制台默认 AI 配置
-New-Item -ItemType Directory -Force dist | Out-Null
-$version = 'v0.1.9' # 正式构建时填写对应的 GitHub 发行标签
-go build -trimpath -ldflags="-s -w -H=windowsgui -X main.appVersion=$version" -o "dist/知网文献检索.exe" ./app
 ~~~
+
+## 发布 Windows 更新
+
+用户测试通过并确认推送后，发布新的正式版本，让已安装的程序能在控制台检测到更新。
+
+~~~powershell
+New-Item -ItemType Directory -Force dist | Out-Null
+$version = 'v0.1.10' # 发布时填写新的 GitHub 发行标签
+$env:GOOS = 'windows'
+$env:GOARCH = 'amd64'
+go build -trimpath -ldflags="-s -w -H=windowsgui -X main.appVersion=$version" -o "dist/CNKI Research.exe" ./app
+$env:GOARCH = 'arm64'
+go build -trimpath -ldflags="-s -w -H=windowsgui -X main.appVersion=$version" -o "dist/CNKI Research ARM64.exe" ./app
+~~~
+
+提交并推送 `dist/` 下的两个下载包。给该提交打上与 `$version` 一致的标签，并创建 GitHub 正式发行版。上传时将 x64 文件命名为 `CNKI.Research.exe`，ARM64 文件命名为 `CNKI.Research.ARM64.exe`，供软件按系统架构识别。发布后确认 GitHub 的最新发行版同时列出两个下载包。
