@@ -1,5 +1,7 @@
 # 知网文献检索
 
+一个 Windows 文献检索工具：根据研究问题生成知网检索方案，筛选文献并将结果导出为 Excel。
+
 ## 下载哪个版本
 
 打开 Windows「设置 → 系统 → 关于」，在「设备规格」里看「系统类型」。[微软查看方法](https://support.microsoft.com/en-us/windows/hardware/printer/help-with-installing-printers-on-arm-pcs)
@@ -68,3 +70,7 @@ go build -trimpath -ldflags="-s -w -H=windowsgui -X main.appVersion=$version" -o
 ~~~
 
 提交并推送 `dist/` 下的两个下载包。给该提交打上与 `$version` 一致的标签，并创建 GitHub 正式发行版。上传时将 x64 文件命名为 `CNKI.Research.exe`，ARM64 文件命名为 `CNKI.Research.ARM64.exe`，供软件按系统架构识别。发布后确认 GitHub 的最新发行版同时列出两个下载包。
+
+## 开源协议
+
+本项目采用 [MIT 许可证](LICENSE)。该许可证不涵盖知网提供的文献内容。
