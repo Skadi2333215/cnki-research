@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -24,81 +23,83 @@ var searchURL = "https://kns.cnki.net/kns8s/defaultresult/index?kw="
 // Edge may relaunch itself on Windows and drop its startup connection.
 const edgeSkipCompatRelaunch = "edge-skip-compat-layer-relaunch"
 
-// edgeExtra 供测试追加浏览器参数。
-var edgeExtra []cd.ExecAllocatorOption
+// browserExtra 供测试追加浏览器参数。
+var browserExtra []cd.ExecAllocatorOption
 
 // errRestart 表示页面被验证打断后回到了初始状态，需要从头重新检索这个词。
 var errRestart = errors.New("知网验证后页面已重置")
 
-// Edge 是一个会记住验证状态的浏览器窗口。
-type Edge struct {
+// Browser 是一个会记住验证状态的浏览器窗口。
+type Browser struct {
 	ctx    context.Context
 	cancel func()
 	gate   func(bool)  // 遇到或通过人机验证时通知
 	stop   func() bool // 用户是否要求结束当前步骤
 }
 
-func findEdge() (string, error) {
-	var candidates []string
-	for _, v := range []string{"ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"} {
-		candidates = append(candidates, filepath.Join(os.Getenv(v), "Microsoft", "Edge", "Application", "msedge.exe"))
+func (b installation) options() []cd.ExecAllocatorOption {
+	opts := []cd.ExecAllocatorOption{cd.ExecPath(b.path), cd.NoFirstRun, cd.NoDefaultBrowserCheck}
+	if b.name == "Edge" {
+		opts = append(opts, cd.Flag(edgeSkipCompatRelaunch, true))
 	}
-	for _, p := range append(candidates, registeredEdgePaths()...) {
-		if !filepath.IsAbs(p) {
-			continue
-		}
-		if info, err := os.Stat(p); err == nil && !info.IsDir() {
-			return p, nil
-		}
-	}
-	return "", errors.New("没有找到 Microsoft Edge")
+	return opts
 }
 
-func openEdge(parent context.Context, gate func(bool), stop func() bool) (*Edge, error) {
-	exe, err := findEdge()
-	if err != nil {
-		return nil, err
-	}
+func openBrowser(parent context.Context, gate func(bool), stop func() bool) (*Browser, error) {
 	cache := appCacheDir()
 	if cache == "" {
 		return nil, errors.New("无法找到 Windows 用户缓存文件夹")
 	}
-	lifetime, cancel := context.WithCancel(parent)
-	alloc, a := cd.NewExecAllocator(lifetime, append([]cd.ExecAllocatorOption{
-		cd.ExecPath(exe), cd.NoFirstRun, cd.NoDefaultBrowserCheck,
-		cd.UserDataDir(filepath.Join(cache, "Edge")),
-		remote.WebSocket, cd.Flag("remote-debugging-port", "0"),
-		cd.Flag(edgeSkipCompatRelaunch, true),
-		cd.WindowSize(1280, 900),
-	}, edgeExtra...)...)
-	ctx, b := cd.NewContext(alloc)
-	closeEdge := func() { cancel(); b(); a() }
-	// The first Run starts Edge and attaches to its tab. Cancel the browser
-	// only if startup hangs so a successful session can outlive the timer.
-	startup := time.AfterFunc(20*time.Second, cancel)
-	_, err = cd.Run(ctx, cd.Evaluate[bool]("true"))
-	if !startup.Stop() {
-		closeEdge()
-		return nil, errors.New("Edge 启动超时，点重试会重新打开知网")
-	}
-	if err != nil {
-		debugLog("edge startup: %v", err)
-		closeEdge()
-		if strings.Contains(err.Error(), "exit") || strings.Contains(err.Error(), "websocket") {
-			return nil, errors.New("Edge 没能启动。如果上一次的知网窗口还开着，请先关掉它再重试")
+	var failures []error
+	for _, candidate := range browserCandidates(defaultBrowserPath(), registeredBrowserPaths) {
+		if parent.Err() != nil {
+			return nil, parent.Err()
 		}
-		return nil, fmt.Errorf("Edge 没能启动：%v", err)
+		browser, err := candidate.start(parent, cache, gate, stop)
+		if err == nil {
+			return browser, nil
+		}
+		failures = append(failures, fmt.Errorf("%s：%w", candidate.name, err))
 	}
-	return &Edge{ctx: ctx, cancel: closeEdge, gate: gate, stop: stop}, nil
+	if len(failures) == 0 {
+		return nil, errors.New("未找到可用的浏览器，请安装 Edge、Chrome 或 Brave 后重试")
+	}
+	return nil, errors.Join(failures...)
 }
 
-func (e *Edge) close() {
+func (candidate installation) start(parent context.Context, cache string, gate func(bool), stop func() bool) (*Browser, error) {
+	lifetime, cancel := context.WithCancel(parent)
+	opts := append(candidate.options(), cd.UserDataDir(filepath.Join(cache, candidate.name)),
+		remote.WebSocket, cd.Flag("remote-debugging-port", "0"), cd.WindowSize(1280, 900))
+	alloc, a := cd.NewExecAllocator(lifetime, append(opts, browserExtra...)...)
+	ctx, b := cd.NewContext(alloc)
+	closeBrowser := func() { cancel(); b(); a() }
+	// The first Run starts the browser and attaches to its tab. Cancel the browser
+	// only if startup hangs so a successful session can outlive the timer.
+	startup := time.AfterFunc(20*time.Second, cancel)
+	_, err := cd.Run(ctx, cd.Evaluate[bool]("true"))
+	if !startup.Stop() {
+		closeBrowser()
+		return nil, errors.New("启动超时，点重试会重新打开知网")
+	}
+	if err != nil {
+		debugLog("browser startup: %v", err)
+		closeBrowser()
+		if strings.Contains(err.Error(), "exit") || strings.Contains(err.Error(), "websocket") {
+			return nil, errors.New("没能启动。如果上一次的知网窗口还开着，请先关掉它再重试")
+		}
+		return nil, fmt.Errorf("没能启动：%v", err)
+	}
+	return &Browser{ctx: ctx, cancel: closeBrowser, gate: gate, stop: stop}, nil
+}
+
+func (e *Browser) close() {
 	if e != nil {
 		e.cancel()
 	}
 }
 
-func (e *Edge) alive() bool {
+func (e *Browser) alive() bool {
 	if e == nil || e.ctx.Err() != nil {
 		return false
 	}
@@ -127,15 +128,15 @@ func transient(err error) bool {
 	return false
 }
 
-func (e *Edge) browserLost(err error) error {
-	debugLog("edge error: %v (ctx: %v)", err, e.ctx.Err())
+func (e *Browser) browserLost(err error) error {
+	debugLog("browser error: %v (ctx: %v)", err, e.ctx.Err())
 	if e.ctx.Err() != nil {
-		return errors.New("知网的 Edge 窗口被关掉了，点重试会重新打开")
+		return errors.New("知网浏览器窗口被关掉了，点重试会重新打开")
 	}
 	return err
 }
 
-func (e *Edge) navigate(u string) error {
+func (e *Browser) navigate(u string) error {
 	var err error
 	for attempt := range 4 {
 		if attempt > 0 {
@@ -158,7 +159,7 @@ const gateJS = `(/验证/.test(document.title)||location.pathname.includes('/ver
 
 // waitFor 等待页面满足条件。遇到人机验证时把窗口提到最前，一直等到用户完成，再继续计时。
 // 返回值 gated 表示等待期间出现过验证。
-func (e *Edge) waitFor(test string, seconds int) (gated bool, err error) {
+func (e *Browser) waitFor(test string, seconds int) (gated bool, err error) {
 	deadline := time.Now().Add(time.Duration(seconds) * time.Second)
 	blocked := false
 	for {
@@ -215,7 +216,7 @@ const changedJS = `(window.__sig!==` + signatureJS + `)`
 const resultCountJS = `Number(((document.querySelector('.pagerTitleCell')?.innerText||'').replace(/,/g,'').match(/\d+/)||['0'])[0])`
 
 // act 执行点击并等待这个动作的成功条件成立。
-func (e *Edge) act(click, done string) (bool, error) {
+func (e *Browser) act(click, done string) (bool, error) {
 	if _, err := evalJS[bool](e.ctx, "(window.__sig="+signatureJS+",true)"); err != nil {
 		return false, err
 	}
@@ -239,7 +240,7 @@ func levelBox(level string) string {
 
 // search 打开一个检索词在单个来源类别下的结果页，并切换到带摘要的详细视图。
 // 返回 false 表示这个检索词在所选条件下没有结果。
-func (e *Edge) search(query, level string) (bool, error) {
+func (e *Browser) search(query, level string) (bool, error) {
 	if err := e.navigate(searchURL + url.QueryEscape(query)); err != nil {
 		return false, err
 	}
@@ -304,7 +305,7 @@ const readJS = `[...document.querySelectorAll('#gridTable dd')].map(d=>{
   Keywords:[...d.querySelectorAll('.keywords a')].map(x=>txt(x).replace(/[;；]$/,'').trim()).filter(Boolean).join('; '),
   Abstract:abstract}})`
 
-func (e *Edge) read() ([]Paper, error) {
+func (e *Browser) read() ([]Paper, error) {
 	ps, err := evalJS[[]Paper](e.ctx, readJS)
 	if err != nil {
 		return nil, e.browserLost(err)
@@ -328,13 +329,13 @@ func (e *Edge) read() ([]Paper, error) {
 }
 
 // next 翻到下一页，没有下一页时返回 false。
-func (e *Edge) next() (bool, error) {
+func (e *Browser) next() (bool, error) {
 	click := `(()=>{const a=document.querySelector('#PageNext');if(!a||!a.getClientRects().length||getComputedStyle(a).visibility==='hidden'||a.classList.contains('disabled'))return false;a.click();return true})()`
 	return e.act(click, changedJS)
 }
 
 // abstract 打开详情页读取完整摘要，读不到时返回空字符串。
-func (e *Edge) abstract(link string) (string, error) {
+func (e *Browser) abstract(link string) (string, error) {
 	if err := e.navigate(link); err != nil {
 		return "", err
 	}

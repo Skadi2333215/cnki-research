@@ -544,7 +544,7 @@ textarea{resize:vertical;line-height:1.75}
 
   <!-- 3/4 运行 -->
   <section id="sRun" class="hidden">
-    <div class="banner gate hidden" id="gate"><div class="icon pulse">验</div><div><b>知网要求人机验证</b>请在弹到最前面的 Edge 窗口里拖动滑块。完成后会自动继续，不用回来点按钮。</div></div>
+    <div class="banner gate hidden" id="gate"><div class="icon pulse">验</div><div><b>知网要求人机验证</b>请在弹到最前面的浏览器窗口里拖动滑块。完成后会自动继续，不用回来点按钮。</div></div>
     <div class="banner problem hidden" id="problem"><div class="icon">!</div><div style="flex:1"><b>任务停下了</b><span id="problemText"></span>
       <div class="actions"><button class="btn primary" id="retry">重试</button><button class="btn" id="finishNow">用已有结果完成</button><span class="spacer"></span><button class="btn link danger" id="discard">放弃这次任务</button></div></div></div>
     <div class="grid">
@@ -837,7 +837,7 @@ function openPlan(q,c){draft=newDraft(q,c);renderPlan();section("sPlan");setStep
 function renderTerms(){const box=$("terms");box.innerHTML="";draft.Queries.forEach((q,i)=>{const r=document.createElement("div");r.className="term";r.innerHTML=`<span>${i+1}</span><input type="text" value="${esc(q)}" placeholder="例如：平台劳动 算法控制"><button title="删除">×</button>`;const inp=r.querySelector("input");inp.oninput=()=>{draft.Queries[i]=inp.value;estimate()};r.querySelector("button").onclick=()=>{draft.Queries.splice(i,1);if(!draft.Queries.length)draft.Queries=[""];renderTerms();estimate()};box.append(r)})}
 function renderPlan(){$("planNeed").textContent="研究需求："+draft.Need;renderTerms();$("criteria").value=draft.Criteria;$("start").value=draft.Start||"";$("end").value=draft.End||"";$("limit").value=draft.Limit;chips($("levels"),draft.Levels,estimate);profileOptions($("planProfile"),draft.ID);estimate()}
 function readPlan(){draft.Criteria=$("criteria").value;draft.Start=num($("start"));draft.End=num($("end"));draft.Limit=num($("limit"));draft.Levels=chosen($("levels"));draft.ID=$("planProfile").value;return draft}
-function estimate(){const q=draft.Queries.filter(s=>s.trim()).length||1,limit=num($("limit"))||0,quota=Math.ceil(limit/q),pages=q*Math.max(1,Math.ceil(quota/50));const avg=(C.Pace.Min+C.Pace.Max)/2+4;const mins=Math.max(1,Math.round(pages*avg/60));$("estimate").innerHTML=`预计在知网翻 <b>${pages}</b> 页左右，采集约 <b>${mins}</b> 分钟，之后 AI 筛选和补全高分摘要还需几分钟。遇到验证时需要你在 Edge 里滑一下。`}
+function estimate(){const q=draft.Queries.filter(s=>s.trim()).length||1,limit=num($("limit"))||0,quota=Math.ceil(limit/q),pages=q*Math.max(1,Math.ceil(quota/50));const avg=(C.Pace.Min+C.Pace.Max)/2+4;const mins=Math.max(1,Math.round(pages*avg/60));$("estimate").innerHTML=`预计在知网翻 <b>${pages}</b> 页左右，采集约 <b>${mins}</b> 分钟，之后 AI 筛选和补全高分摘要还需几分钟。遇到验证时需要你在浏览器里滑一下。`}
 ["start","end","limit"].forEach(id=>$(id).addEventListener("input",estimate));
 $("addTerm").onclick=()=>{draft.Queries.push("");renderTerms();$("terms").lastChild.querySelector("input").focus()};
 $("backNeed").onclick=()=>{section("sNeed");setStep(0)};

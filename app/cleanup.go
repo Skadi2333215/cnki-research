@@ -117,7 +117,10 @@ func clearBrowserCaches(cache string) error {
 		if attempt > 0 {
 			time.Sleep(250 * time.Millisecond)
 		}
-		err = errors.Join(clearCacheDir(filepath.Join(cache, "Edge")), clearCacheDir(filepath.Join(cache, "WebView2")))
+		err = clearCacheDir(filepath.Join(cache, "WebView2"))
+		for _, b := range browsers {
+			err = errors.Join(err, clearCacheDir(filepath.Join(cache, b.name)))
+		}
 		if err == nil {
 			return removeEmptyDir(cache)
 		}

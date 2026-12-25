@@ -314,7 +314,7 @@ func edgeTest(t *testing.T) {
 	if os.Getenv("CNKI_EDGE_TEST") == "" {
 		t.Skip("设置 CNKI_EDGE_TEST=1 运行浏览器集成测试")
 	}
-	edgeExtra = []cd.ExecAllocatorOption{cd.Headless, cd.UserDataDir(t.TempDir())}
+	browserExtra = []cd.ExecAllocatorOption{cd.Headless, cd.UserDataDir(t.TempDir())}
 }
 
 func waitLive(t *testing.T, r *Runner, done func(Live, *Task) bool) {
@@ -353,10 +353,10 @@ func TestRunnerEndToEnd(t *testing.T) {
 	waitLive(t, r, func(l Live, _ *Task) bool { return !l.Running && l.Problem != "" })
 	r.mu.Lock()
 	stage, n, problem := task.Stage, len(task.Papers), r.live.Problem
-	pausedEdge := r.edge
+	pausedBrowser := r.window
 	r.mu.Unlock()
-	if pausedEdge != nil {
-		t.Fatal("任务失败后应先关闭旧 Edge，再允许重试")
+	if pausedBrowser != nil {
+		t.Fatal("任务失败后应先关闭旧浏览器，再允许重试")
 	}
 	if stage != stageScreen || n != 75 || !strings.Contains(problem, "密钥") {
 		t.Fatalf("阶段 %s，篇数 %d，问题 %s", stage, n, problem)
@@ -436,8 +436,11 @@ func TestUI(t *testing.T) {
 	isolate(t)
 	srv := fakeAI(t, nil)
 	useTestAITransport(t, srv)
-	exe, _ := findEdge()
-	alloc, end := cd.NewExecAllocator(context.Background(), append([]cd.ExecAllocatorOption{cd.ExecPath(exe), cd.NoFirstRun, cd.Flag(edgeSkipCompatRelaunch, true)}, edgeExtra...)...)
+	installed := browserCandidates(defaultBrowserPath(), registeredBrowserPaths)
+	if len(installed) == 0 {
+		t.Fatal("没有可用的浏览器")
+	}
+	alloc, end := cd.NewExecAllocator(context.Background(), append(installed[0].options(), browserExtra...)...)
 	defer end()
 	ctx, stop := cd.NewContext(alloc)
 	defer stop()
@@ -594,7 +597,7 @@ func TestUI(t *testing.T) {
 	snap("5-done")
 	app.runner.mu.Lock()
 	app.runner.task.Stage = stageCollect
-	app.runner.live = Live{Problem: "知网的 Edge 窗口被关掉了，点重试会重新打开"}
+	app.runner.live = Live{Problem: "知网浏览器窗口被关掉了，点重试会重新打开"}
 	app.runner.mu.Unlock()
 	check("!$('problem').classList.contains('hidden')&&$('steps').children[2].classList.contains('on')")
 	snap("6-problem")

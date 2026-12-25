@@ -31,8 +31,23 @@ func appCacheDir() string {
 	return filepath.Join(path, "CNKIResearch")
 }
 
-func registeredEdgePaths() []string {
-	const path = `Software\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe`
+// Ask Windows which executable handles HTTPS, including custom install paths.
+func defaultBrowserPath() string {
+	query := windows.NewLazySystemDLL("shlwapi.dll").NewProc("AssocQueryStringW")
+	const isProtocol = 0x1000
+	const executable = 2
+	protocol, _ := windows.UTF16PtrFromString("https")
+	buf := make([]uint16, 32768)
+	size := uint32(len(buf))
+	hr, _, _ := query.Call(isProtocol, executable, uintptr(unsafe.Pointer(protocol)), 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)))
+	if hr != 0 {
+		return ""
+	}
+	return windows.UTF16ToString(buf)
+}
+
+func registeredBrowserPaths(exe string) []string {
+	path := `Software\Microsoft\Windows\CurrentVersion\App Paths\` + exe
 	var paths []string
 	for _, root := range []registry.Key{registry.CURRENT_USER, registry.LOCAL_MACHINE} {
 		for _, view := range []uint32{registry.WOW64_64KEY, registry.WOW64_32KEY} {

@@ -146,7 +146,7 @@ func TestFinishWithCollectedPapers(t *testing.T) {
 	app := &App{runner: Runner{
 		task: task,
 		ai:   testAI(fakeAI(t, nil)),
-		live: Live{Problem: "知网的 Edge 窗口被关掉了"},
+		live: Live{Problem: "知网浏览器窗口被关掉了"},
 	}}
 	if _, err := app.handle("skip", Input{}); err != nil {
 		t.Fatal(err)

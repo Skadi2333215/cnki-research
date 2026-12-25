@@ -152,16 +152,16 @@ func (t *Task) eligible(p *Paper) bool {
 	return (t.Plan.Start == 0 || y >= t.Plan.Start) && (t.Plan.End == 0 || y <= t.Plan.End)
 }
 
-func (r *Runner) browser(ctx context.Context) (*Edge, error) {
+func (r *Runner) browser(ctx context.Context) (*Browser, error) {
 	r.mu.Lock()
-	edge := r.edge
+	browser := r.window
 	r.mu.Unlock()
-	if edge.alive() {
-		return edge, nil
+	if browser.alive() {
+		return browser, nil
 	}
-	edge.close()
-	r.activity("正在打开 Edge")
-	e, err := openEdge(ctx, r.verification, r.stopping)
+	browser.close()
+	r.activity("正在打开浏览器")
+	e, err := openBrowser(ctx, r.verification, r.stopping)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +171,7 @@ func (r *Runner) browser(ctx context.Context) (*Edge, error) {
 		e.close()
 		return nil, err
 	}
-	r.edge = e
+	r.window = e
 	return e, nil
 }
 
@@ -269,7 +269,7 @@ queries:
 	return nil
 }
 
-func (r *Runner) collectQuery(ctx context.Context, e *Edge, q, level string, qi, quota int, seen map[string]bool) (string, error) {
+func (r *Runner) collectQuery(ctx context.Context, e *Browser, q, level string, qi, quota int, seen map[string]bool) (string, error) {
 	t := r.task
 	label := fmt.Sprintf("检索词 %d/%d「%s」", qi+1, len(t.Plan.Queries), q)
 	scope := fmt.Sprintf("「%s」", q)

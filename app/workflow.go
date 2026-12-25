@@ -57,7 +57,7 @@ type Runner struct {
 	task   *Task
 	live   Live
 	ai     *AI
-	edge   *Edge
+	window *Browser
 	cancel context.CancelFunc
 }
 
@@ -167,8 +167,8 @@ func (r *Runner) discard() error {
 	}
 	r.task, r.ai = nil, nil
 	r.live = Live{}
-	r.edge.close()
-	r.edge = nil
+	r.window.close()
+	r.window = nil
 	return nil
 }
 
@@ -177,21 +177,21 @@ func (r *Runner) shutdown() {
 	if r.cancel != nil {
 		r.cancel()
 	}
-	edge := r.edge
-	r.edge = nil
+	browser := r.window
+	r.window = nil
 	r.mu.Unlock()
-	edge.close()
+	browser.close()
 }
 
 func (r *Runner) run(ctx context.Context) {
 	err := r.execute(ctx)
-	// Release the browser before making retry available, even if Edge still
+	// Release the browser before making retry available, even if the browser still
 	// responds to scripts while its page is stuck.
 	r.mu.Lock()
-	edge := r.edge
-	r.edge = nil
+	browser := r.window
+	r.window = nil
 	r.mu.Unlock()
-	edge.close()
+	browser.close()
 
 	r.mu.Lock()
 	defer r.mu.Unlock()

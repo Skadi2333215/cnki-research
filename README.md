@@ -10,7 +10,7 @@
 - **基于 ARM 的处理器** → 下载 `CNKI Research ARM64.exe`。
 - **32 位操作系统** → 当前没有适用的版本。
 
-在 [最新发行版](https://github.com/Skadi2333215/cnki-research/releases/latest) 选择对应文件。双击 EXE 即可运行，需要本机装有 Microsoft Edge 和 WebView2 运行时。
+在 [最新发行版](https://github.com/Skadi2333215/cnki-research/releases/latest) 选择对应文件。双击 EXE 即可运行，需要 WebView2 运行时，并安装 Edge、Chrome 或 Brave 中的至少一款。
 
 仓库也提供与发行版一致的备用下载。[Windows x64](https://raw.githubusercontent.com/Skadi2333215/cnki-research/main/dist/CNKI%20Research.exe) · [Windows ARM64](https://raw.githubusercontent.com/Skadi2333215/cnki-research/main/dist/CNKI%20Research%20ARM64.exe)
 
@@ -27,7 +27,7 @@ EXE 可以放在下载文件夹或其他本机目录。结果默认保存到 Win
 **任务**是一次研究检索，分五步：
 1. 写需求：用一两句话写研究问题，AI 拆出检索词和筛选标准。
 2. 定方案：改检索词、年份、来源类别、篇数。
-3. 采集：程序打开 Edge，在知网列表页每页读 50 篇。遇到人机验证，窗口会弹到最前，你滑完程序自动继续。
+3. 采集：程序优先打开 Windows 默认浏览器，若不支持或启动失败，会按 Edge、Chrome、Brave 的顺序尝试其他已安装的浏览器，在知网列表页每页读 50 篇。遇到人机验证，窗口会弹到最前，你滑完程序自动继续。
 4. 筛选：AI 按研究需求给每篇打 0–100 分并写一句理由，60 分以上的文献再打开详情页补全摘要。没有摘要或 AI 调用失败的标为“待人工审核”。
 5. 交付：生成一个 Excel 文件，含“最终筛选结果”“采集结果”“检索说明”三张表。
 
@@ -61,7 +61,7 @@ $env:CNKI_LIVE=1; go test -count=1 -run TestLiveCNKI -v ./...   # 真实知网 +
 
 ~~~powershell
 New-Item -ItemType Directory -Force dist | Out-Null
-$version = 'v0.1.10' # 发布时填写新的 GitHub 发行标签
+$version = 'v0.1.11' # 发布时填写新的 GitHub 发行标签
 $env:GOOS = 'windows'
 $env:GOARCH = 'amd64'
 go build -trimpath -ldflags="-s -w -H=windowsgui -X main.appVersion=$version" -o "dist/CNKI Research.exe" ./app
