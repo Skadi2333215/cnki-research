@@ -517,6 +517,13 @@ func TestUI(t *testing.T) {
 	check("!$('consoleView').classList.contains('hidden')&&!$('editor').classList.contains('hidden')")
 	check("$('steps').querySelector('.on')===$('steps').firstElementChild")
 	check("document.querySelector('.brand img').naturalWidth === 64")
+	check(`($("preset").value="ChatGPT 订阅（预览）",$("preset").onchange(),
+		$("planLogout").classList.contains("hidden")&&$("pKey").parentElement.classList.contains("hidden"))`)
+	defer session.set(planSession{})
+	session.set(planSession{registration: registration{Refresh: "test-only"}})
+	check(`!$("planLogout").classList.contains("hidden")&&$("modelHint").textContent.includes("已保持登录")`)
+	session.set(planSession{})
+	check(`$("planLogout").classList.contains("hidden")&&$("planLogin").textContent==="Continue with ChatGPT"`)
 	check(`Array.from($("preset").options).some(o=>o.value==="硅基流动")
 		&&($("preset").value="硅基流动",$("preset").onchange(),$("pBase").value==="https://api.siliconflow.cn/v1"&&$("pModel").value==="deepseek-ai/DeepSeek-V3.2")`)
 	check(fmt.Sprintf("!$('updateNotice').classList.contains('hidden')&&$('appVersion').textContent===%q&&$('updateNotes').textContent==='试用更新说明'", appVersion))

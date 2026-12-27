@@ -53,8 +53,8 @@ func TestPlanNoLeak(t *testing.T) {
 	}
 }
 func TestPlanComplete(t *testing.T) {
-	defer setSession(planSession{})
-	setSession(planSession{"dummy", time.Now().Add(time.Hour)})
+	defer session.set(planSession{})
+	session.set(planSession{registration{Refresh: "fake"}, "dummy", time.Now().Add(time.Hour)})
 	const delta = `data: {"type":"response.output_text.delta","delta":"ok"}` + "\n\n"
 	if _, err := readPlanStream(strings.NewReader(delta)); err == nil {
 		t.Fatal("accepted partial output")
@@ -69,10 +69,6 @@ func TestPlanComplete(t *testing.T) {
 	s, e := planChat(context.Background(), c, "test", "sys", "user")
 	if s != "ok" || e != nil {
 		t.Fatal(s, e)
-	}
-	setSession(planSession{"dummy", time.Now()})
-	if access() != "" {
-		t.Fatal("expired")
 	}
 }
 
@@ -101,7 +97,7 @@ func TestPlanLoopback(t *testing.T) {
 		return nil
 	}
 	s, err := authorize(ctx, &registration{Host: "test"}, open, func(registration) error { t.Fatal("unexpected persistence"); return nil })
-	if err == nil || s.token != "" || ctx.Err() != nil {
+	if err == nil || s.Token != "" || ctx.Err() != nil {
 		t.Fatal("denied login")
 	}
 }

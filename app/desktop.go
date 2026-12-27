@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -60,6 +61,7 @@ func desktopHTML(key string) string {
 
 type App struct {
 	loginResult     chan error
+	logout          sync.WaitGroup
 	mu              sync.Mutex
 	console         Console
 	notice          string // 启动时要告诉用户的事
@@ -106,16 +108,17 @@ func (a *App) consoleView() ConsoleView {
 }
 
 type StateView struct {
-	Live     Live
-	Task     *Summary
-	Planning Planning
-	Update   UpdateView
+	PlanReady bool
+	Live      Live
+	Task      *Summary
+	Planning  Planning
+	Update    UpdateView
 }
 
 func (a *App) state() StateView {
 	r := &a.runner
 	r.mu.Lock()
-	v := StateView{Live: r.live}
+	v := StateView{Live: r.live, PlanReady: session.ready.Load()}
 	if r.task != nil {
 		s := r.task.summary()
 		v.Task = &s
@@ -200,7 +203,7 @@ func (a *App) startTask(in Input) error {
 		return errors.New("请选择 AI 配置")
 	}
 	key := secret(p)
-	if p.Base == planBase && access() == "" {
+	if p.Base == planBase && !session.ready.Load() {
 		return errors.New("请在控制台重新登录 ChatGPT")
 	}
 	if p.Base != planBase && key == "" {
@@ -224,15 +227,23 @@ func (a *App) handle(action string, in Input) (any, error) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		switch action {
-		case "plan-login":
+		case "plan-login", "plan-logout":
 			if a.loginResult != nil {
 				return nil, errors.New("请先完成正在进行的登录")
 			}
 			done := make(chan error, 1)
 			a.loginResult = done
+			if action == "plan-logout" {
+				a.logout.Add(1)
+			}
 			go func() {
 				defer recoverTo(func(string) { done <- errors.New("ChatGPT 登录未完成") })
-				done <- loginPlan()
+				if action == "plan-logout" {
+					defer a.logout.Done()
+					done <- logoutPlan(http.DefaultClient)
+				} else {
+					done <- loginPlan()
+				}
 			}()
 			return nil, nil
 		case "plan-login-status":
@@ -248,11 +259,6 @@ func (a *App) handle(action string, in Input) (any, error) {
 			default:
 				return nil, nil
 			}
-		case "plan-logout":
-			if a.loginResult != nil {
-				return nil, errors.New("请先完成登录")
-			}
-			setSession(planSession{})
 		}
 		return a.consoleView(), nil
 	case "boot":
@@ -467,6 +473,9 @@ func main() {
 	}
 	defer w.Destroy()
 	app := newApp()
+	if err := restorePlan(); err != nil {
+		app.notice = strings.TrimSpace(app.notice + " " + err.Error())
+	}
 	app.closeForCleanup = w.Destroy
 	key := token()
 	hwnd := uintptr(w.Window())
@@ -505,9 +514,18 @@ func main() {
 	w.SetHtml(desktopHTML(key))
 	w.Run()
 	app.runner.shutdown()
+	app.logout.Wait()
 	if app.cleanupPending.Load() {
+		if err := logoutPlan(http.DefaultClient); err != nil {
+			alert(err.Error())
+		}
 		if err := clearLocalData(cache); err != nil {
 			alert(fmt.Sprintf("部分本机数据未能清除。请关闭其他版本的知网文献检索和它打开的浏览器窗口，重新打开软件后再试。\n\n%v", err))
 		}
+	} else {
+		// 关闭窗口时等正在轮换的凭据保存完毕，再释放单实例锁。
+		session.mu.Lock()
+		session.set(planSession{})
+		session.mu.Unlock()
 	}
 }

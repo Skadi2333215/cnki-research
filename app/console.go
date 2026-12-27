@@ -158,7 +158,7 @@ func (c Console) profile(id string) (Profile, bool) {
 func (c Console) views() []ProfileView {
 	out := make([]ProfileView, 0, len(c.Profiles))
 	for _, p := range c.Profiles {
-		out = append(out, ProfileView{p, p.Base == planBase && access() != "" || secret(p) != ""})
+		out = append(out, ProfileView{p, p.Base == planBase && session.ready.Load() || secret(p) != ""})
 	}
 	return out
 }
@@ -223,7 +223,7 @@ func (c *Console) putProfile(p Profile, key string) error {
 		return errors.New("请新增配置以切换登录方式")
 	}
 	if p.Base == planBase {
-		if key != "" || access() == "" {
+		if key != "" || !session.ready.Load() {
 			return errors.New("请先登录 ChatGPT，无需填写密钥")
 		}
 		if i < 0 {

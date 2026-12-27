@@ -12,6 +12,24 @@ import (
 	"strings"
 )
 
+var unauthorized = configError{"ChatGPT 未接受当前授权，请重新登录"}
+
+func signedPlanRequest(ctx context.Context, client *http.Client, body any) (io.ReadCloser, error) {
+	token, err := session.access(ctx, client, "")
+	if err != nil {
+		return nil, err
+	}
+	res, err := planRequest(ctx, client, token, body)
+	if !errors.Is(err, unauthorized) {
+		return res, err
+	}
+	token, err = session.access(ctx, client, token)
+	if err != nil {
+		return nil, err
+	}
+	return planRequest(ctx, client, token, body)
+}
+
 func planRequest(ctx context.Context, client *http.Client, token string, body any) (io.ReadCloser, error) {
 	if token == "" {
 		return nil, configError{"请在控制台重新登录 ChatGPT"}
@@ -46,7 +64,9 @@ func planRequest(ctx context.Context, client *http.Client, token string, body an
 	}
 	res.Body.Close()
 	switch res.StatusCode {
-	case 401, 403:
+	case 401:
+		return nil, unauthorized
+	case 403:
 		return nil, configError{"请重新登录 ChatGPT 并检查套餐授权"}
 	case 402, 429:
 		return nil, configError{"ChatGPT 额度不足或已限流，请检查用量并稍后继续"}
@@ -55,7 +75,7 @@ func planRequest(ctx context.Context, client *http.Client, token string, body an
 }
 
 func planModels(ctx context.Context, client *http.Client) ([]string, error) {
-	body, err := planRequest(ctx, client, access(), nil)
+	body, err := signedPlanRequest(ctx, client, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +99,7 @@ func planModels(ctx context.Context, client *http.Client) ([]string, error) {
 }
 
 func planChat(ctx context.Context, client *http.Client, model, system, user string) (string, error) {
-	body, err := planRequest(ctx, client, access(), map[string]any{
+	body, err := signedPlanRequest(ctx, client, map[string]any{
 		"model": model, "store": false, "stream": true, "instructions": system,
 		"input": []map[string]string{{"role": "user", "content": user}},
 	})

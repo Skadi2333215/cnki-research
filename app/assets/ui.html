@@ -607,8 +607,8 @@ textarea{resize:vertical;line-height:1.75}
       <div class="field"><label class="f" for="pKey">密钥</label><input type="password" id="pKey" autocomplete="off"></div>
       <div class="field hidden" id="planAuth">
         <div class="row"><button class="btn primary" id="planLogin">Continue with ChatGPT</button>
-        <button class="btn" id="planLogout">退出本次登录</button></div>
-        <div class="hint">在系统浏览器中授权。研究需求和待筛选文献信息将发送给 OpenAI，使用你的 ChatGPT 套餐额度或点数。所有订阅配置共用本次登录，重启后需重新登录。</div>
+        <button class="btn" id="planLogout">退出 ChatGPT 登录</button></div>
+        <div class="hint">在系统浏览器中授权。研究需求和待筛选文献信息将发送给 OpenAI，使用你的 ChatGPT 套餐额度或点数。所有订阅配置共用此账号。本机将保持登录并自动续期，退出后需重新授权。</div>
       </div>
       <div class="field"><label class="f" for="pModel">模型</label>
         <div class="row"><input type="text" id="pModel" list="modelList"><button class="btn" id="fetchModels">获取可用模型</button></div>
@@ -649,7 +649,7 @@ textarea{resize:vertical;line-height:1.75}
   </div>
   <div class="card danger-zone" id="cData">
     <h2>本机数据</h2>
-    <p class="sub">更换电脑或停止使用前，可以清除设置、已保存的 API Key、任务记录和缓存。已导出的 Excel 会保留。</p>
+    <p class="sub">更换电脑或停止使用前，可以清除设置、已保存的 API Key、ChatGPT 登录凭据、任务记录和缓存。已导出的 Excel 会保留。</p>
     <button class="btn danger" id="clearLocalData">清除本机数据并退出</button>
   </div>
   </div>
@@ -659,7 +659,7 @@ textarea{resize:vertical;line-height:1.75}
 </div>
 <dialog class="cleanup-dialog" id="cleanupDialog" aria-labelledby="cleanupTitle">
   <h2 id="cleanupTitle">清除本机数据并退出？</h2>
-  <p class="sub">设置、已保存的 API Key、任务记录和缓存将被清除。已导出的 Excel 会保留。</p>
+  <p class="sub">设置、已保存的 API Key、ChatGPT 登录凭据、任务记录和缓存将被清除。已导出的 Excel 会保留。</p>
   <div class="actions">
     <form method="dialog"><button class="btn" id="cancelCleanup" autofocus>取消</button></form>
     <button class="btn danger" id="confirmCleanup">清除并退出</button>
@@ -890,7 +890,19 @@ $("reveal").onclick=()=>act(null,()=>call("reveal"));
 $("newTask").onclick=()=>act($("newTask"),async()=>{await call("discard");$("need").value="";draft=null});
 
 /* ---------- 接收桌面程序送来的进度 ---------- */
-window.receiveResearchState=state=>{S=state;if(C)render()};
+window.receiveResearchState=state=>{
+  const loginChanged=S?.PlanReady!==state.PlanReady;
+  S=state;
+  if(!C)return;
+  if(loginChanged&&editing&&$("pBase").value===planBase)showAuth();
+  if(C.Profiles.some(p=>p.Base===planBase&&p.HasKey!==S.PlanReady)){
+    for(const p of C.Profiles)if(p.Base===planBase)p.HasKey=S.PlanReady;
+    renderProfiles();
+    profileOptions($("needProfile"),$("needProfile").value);
+    if(draft)profileOptions($("planProfile"),$("planProfile").value);
+  }
+  render();
+};
 function setPlanningBusy(busy){
   const button=$("genPlan");
   button.disabled=busy;
@@ -955,15 +967,18 @@ function profileIcon(base){
     ? `<img src="${icon}" alt="${esc(provider.name)}">`
     : '<svg viewBox="0 0 24 24" role="img" aria-label="自定义服务" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="6" rx="2"/><rect x="4" y="13" width="16" height="6" rx="2"/><path d="M8 8h.1M8 16h.1M12 8h4m-4 8h4"/></svg>';
 }
-function renderConsole(){
+function renderProfiles(){
   const box=$("profiles");box.innerHTML=C.Profiles.length?"":`<div class="empty">还没有 AI 配置。新增一套才能生成检索方案和筛选文献。</div>`;
   for(const p of C.Profiles){const d=document.createElement("div");d.className="profile"+(p.ID===C.Active?" active":"");
     d.innerHTML=`<div class="av">${profileIcon(p.Base)}</div><div class="t"><b>${esc(p.Name)}</b>${p.ID===C.Active?'<span class="tag def">默认</span>':""}${p.HasKey?"":'<span class="tag warn">'+(p.Base===planBase?"需登录":"缺密钥")+'</span>'}<div>${esc(p.Model)} · ${p.Base===planBase?"ChatGPT 订阅":esc(p.Base)}</div></div>${p.ID===C.Active?"":'<button class="btn" data-a="active">设为默认</button>'}<button class="btn" data-a="edit">编辑</button><button class="btn danger" data-a="del">删除</button>`;
     d.querySelectorAll("button").forEach(b=>b.onclick=()=>{const a=b.dataset.a;
       if(a==="edit")openEditor(p);
       if(a==="active")act(b,async()=>{C=await call("profile-active",{ID:p.ID});syncConsole()});
-      if(a==="del"&&confirm(`删除配置「${p.Name}」？它的密钥也会一并删除。`))act(b,async()=>{C=await call("profile-delete",{ID:p.ID});syncConsole();toast("已删除")})});
+      if(a==="del"&&confirm(`删除配置「${p.Name}」？`+(p.Base===planBase?"本机仍会保持 ChatGPT 登录。":"它的密钥也会一并删除。")))act(b,async()=>{C=await call("profile-delete",{ID:p.ID});syncConsole();toast("已删除")})});
     box.append(d)}
+}
+function renderConsole(){
+  renderProfiles();
   $("dSpan").value=C.Defaults.Span;$("dLimit").value=C.Defaults.Limit;chips($("dLevels"),C.Defaults.Levels||[]);
   $("folder").value=C.Folder;$("pMin").value=C.Pace.Min;$("pMax").value=C.Pace.Max}
 function syncConsole(){renderConsole();profileOptions($("needProfile"));if(draft)profileOptions($("planProfile"),draft.ID)}
@@ -980,24 +995,35 @@ function showAuth(){
   const plan=$("pBase").value===planBase;
   for(const id of ["pKey","pBase"])$(id).parentElement.classList.toggle("hidden",plan);
   $("planAuth").classList.toggle("hidden",!plan);
-  $("modelHint").textContent=plan?"登录后获取此账号可用的模型。":modelHint;
+  const ready=S?.PlanReady;
+  $("planLogin").textContent=ready?"重新授权":"Continue with ChatGPT";
+  $("planLogout").classList.toggle("hidden",!ready);
+  $("modelHint").textContent=plan?(ready?"已保持登录，可直接获取可用模型。":"登录后获取此账号可用的模型。"):modelHint;
   for(const opt of presetSelect.options)opt.disabled=!!editing.ID&&((editing.Base===planBase)!==(opt.value===providerOf(planBase).name));
 }
-$("planLogin").onclick=()=>act($("planLogin"),async()=>{
-  const target=editing;
-  toast("请在系统浏览器中完成授权");
-  await call("plan-login");
+async function changeLogin(action){
+  await call(action);
   let result;
   do{
     await new Promise(resolve=>setTimeout(resolve,400));
     result=await call("plan-login-status");
   }while(!result);
-  C=result;syncConsole();toast("ChatGPT 已登录");
+  C=result;syncConsole();
+}
+$("planLogin").onclick=()=>act($("planLogin"),async()=>{
+  const target=editing;
+  toast("请在系统浏览器中完成授权");
+  await changeLogin("plan-login");
+  toast("ChatGPT 已登录，将在本机自动续期");
   if(target===editing&&$("pBase").value===planBase)$("fetchModels").click();
 });
 $("planLogout").onclick=()=>act($("planLogout"),async()=>{
-  C=await call("plan-logout");syncConsole();$("modelList").innerHTML="";
-  $("modelHint").textContent="已退出本次登录。可在 ChatGPT 设置中撤销授权。";
+  await changeLogin("plan-logout");
+  toast("本机所有订阅配置已退出登录");
+  if($("pBase").value===planBase){
+    $("modelList").innerHTML="";
+    $("modelHint").textContent="已退出登录。重新登录后可以继续使用。";
+  }
 });
 presetSelect.onchange=()=>{
   const preset=PRESETS.find(p=>p.name===presetSelect.value);

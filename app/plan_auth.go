@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -27,26 +26,15 @@ const (
 	planScope     = "chatgpt.tokens.use.direct"
 )
 
-type registration struct{ Host, Client, Subject string }
-type planSession struct {
-	token   string
-	expires time.Time
-}
+type registration struct{ Host, Client, Subject, Refresh string }
 
-var session struct {
-	sync.Mutex
-	planSession
+type tokenReply struct {
+	Access  string `json:"access_token"`
+	Refresh string `json:"refresh_token"`
+	ID      string `json:"id_token"`
+	TTL     int    `json:"expires_in"`
+	Scope   string
 }
-
-func access() string {
-	session.Lock()
-	defer session.Unlock()
-	if time.Until(session.expires) < 30*time.Second {
-		return ""
-	}
-	return session.token
-}
-func setSession(s planSession) { session.Lock(); session.planSession = s; session.Unlock() }
 
 func callbackClient(q url.Values, state, client string) (string, error) {
 	if len(q["state"]) != 1 || len(q["code"]) != 1 || len(q["client_id"]) > 1 || q.Get("state") != state || q.Has("error") || q.Get("code") == "" {
@@ -108,9 +96,11 @@ func authorize(ctx context.Context, r *registration, open func(string) error, sa
 	if err != nil {
 		return empty, err
 	}
-	r.Client = id
-	if err = save(*r); err != nil {
-		return empty, err
+	if r.Client == "" {
+		r.Client = id
+		if err = save(*r); err != nil {
+			return empty, err
+		}
 	}
 	client := &http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	form := url.Values{"grant_type": {"authorization_code"}, "client_id": {id}, "code": {q.Get("code")}, "code_verifier": {verifier}, "redirect_uri": {redirect}, "resource": {resource}}
@@ -121,17 +111,15 @@ func authorize(ctx context.Context, r *registration, open func(string) error, sa
 		return empty, errors.New("无法连接 OpenAI 授权服务")
 	}
 	defer res.Body.Close()
-	var t struct {
-		Access string `json:"access_token"`
-		ID     string `json:"id_token"`
-		TTL    int    `json:"expires_in"`
-		Scope  string
-	}
+	var t tokenReply
 	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&t) != nil || t.Access == "" || t.TTL <= 30 {
 		return empty, errors.New("未能获取 ChatGPT 授权，请重新登录")
 	}
 	if !slices.Contains(strings.Fields(t.Scope), planScope) {
 		return empty, errors.New("未获得 ChatGPT 套餐使用权限，请检查账户资格和授权")
+	}
+	if t.Refresh == "" {
+		return empty, errors.New("未获得 ChatGPT 续期凭据，请重新授权")
 	}
 	ctx = oidc.ClientContext(ctx, client)
 	provider, err := oidc.NewProvider(ctx, issuer)
@@ -143,10 +131,8 @@ func authorize(ctx context.Context, r *registration, open func(string) error, sa
 		return empty, errors.New("ChatGPT 身份验证失败，请使用原账号")
 	}
 	r.Subject = identity.Subject
-	if err = save(*r); err != nil {
-		return empty, err
-	}
-	return planSession{t.Access, time.Now().Add(time.Duration(t.TTL) * time.Second)}, nil
+	r.Refresh = t.Refresh
+	return planSession{*r, t.Access, time.Now().Add(time.Duration(t.TTL) * time.Second)}, nil
 }
 
 func matchesIdentity(id *oidc.IDToken, nonce, subject string) bool {
