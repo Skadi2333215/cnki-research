@@ -39,7 +39,7 @@ EXE 可以放在下载文件夹或其他本机目录。结果默认保存到 Win
 
 ## 清除本机数据
 
-支持此功能的版本可在「控制台 → 本机数据」选择「清除本机数据并退出」。确认后，软件会清除设置、旧版注册表设置、任务记录、浏览器缓存，以及它保存在 Windows 凭据管理器里的 API Key。已导出的 Excel 会保留。清理后可以手动删除 EXE。
+支持此功能的版本可在「控制台 → 本机数据」选择「清除本机数据并退出」。确认后，软件会清除设置、旧版注册表设置、任务记录、浏览器缓存，以及它保存在 Windows 凭据管理器里的 API Key 和 ChatGPT 登录凭据。已导出的 Excel 会保留。清理后可以手动删除 EXE。
 
 ## 出错和中断
 
@@ -65,7 +65,7 @@ $env:CNKI_LIVE=1; go test -count=1 -run TestLiveCNKI -v ./...   # 真实知网 +
 
 ~~~powershell
 New-Item -ItemType Directory -Force dist | Out-Null
-$version = 'v0.1.11' # 发布时填写新的 GitHub 发行标签
+$version = 'v0.1.12' # 发布时填写新的 GitHub 发行标签
 $env:GOOS = 'windows'
 $env:GOARCH = 'amd64'
 go build -trimpath -ldflags="-s -w -H=windowsgui -X main.appVersion=$version" -o "dist/CNKI Research.exe" ./app
