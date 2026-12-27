@@ -158,7 +158,7 @@ func (c Console) profile(id string) (Profile, bool) {
 func (c Console) views() []ProfileView {
 	out := make([]ProfileView, 0, len(c.Profiles))
 	for _, p := range c.Profiles {
-		out = append(out, ProfileView{p, secret(p) != ""})
+		out = append(out, ProfileView{p, p.Base == planBase && access() != "" || secret(p) != ""})
 	}
 	return out
 }
@@ -171,6 +171,9 @@ func credTarget(id string) string {
 }
 
 func secret(p Profile) string {
+	if p.Base == planBase {
+		return ""
+	}
 	if c, err := wincred.GetGenericCredential(credTarget(p.ID)); err == nil {
 		return string(c.CredentialBlob)
 	}
@@ -202,7 +205,7 @@ func cleanProfile(p Profile) (Profile, error) {
 	p.Name = strings.TrimSpace(p.Name)
 	p.Model = strings.TrimSpace(p.Model)
 	p.Base = strings.TrimRight(strings.TrimSpace(p.Base), "/")
-	if p.Name == "" || p.Model == "" || !validBase(p.Base) {
+	if p.Name == "" || p.Model == "" || (p.Base != planBase && !validBase(p.Base)) {
 		return p, errors.New("请填写配置名称、模型和以 https:// 开头的服务地址")
 	}
 	return p, nil
@@ -216,7 +219,17 @@ func (c *Console) putProfile(p Profile, key string) error {
 	}
 	key = strings.TrimSpace(key)
 	i := slices.IndexFunc(c.Profiles, func(o Profile) bool { return o.ID == p.ID })
-	if i < 0 {
+	if i >= 0 && (c.Profiles[i].Base == planBase) != (p.Base == planBase) {
+		return errors.New("请新增配置以切换登录方式")
+	}
+	if p.Base == planBase {
+		if key != "" || access() == "" {
+			return errors.New("请先登录 ChatGPT，无需填写密钥")
+		}
+		if i < 0 {
+			p.ID = token()
+		}
+	} else if i < 0 {
 		p.ID = token()
 		if key == "" {
 			return errors.New("请输入密钥")

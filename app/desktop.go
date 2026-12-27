@@ -59,6 +59,7 @@ func desktopHTML(key string) string {
 }
 
 type App struct {
+	loginResult     chan error
 	mu              sync.Mutex
 	console         Console
 	notice          string // 启动时要告诉用户的事
@@ -199,7 +200,10 @@ func (a *App) startTask(in Input) error {
 		return errors.New("请选择 AI 配置")
 	}
 	key := secret(p)
-	if key == "" {
+	if p.Base == planBase && access() == "" {
+		return errors.New("请在控制台重新登录 ChatGPT")
+	}
+	if p.Base != planBase && key == "" {
 		return errors.New("这套 AI 配置还没有密钥，请到控制台填写")
 	}
 	if err := os.MkdirAll(c.Folder, 0o755); err != nil {
@@ -215,6 +219,42 @@ func (a *App) handle(action string, in Input) (any, error) {
 		return nil, errors.New("正在清除本机数据")
 	}
 	switch action {
+	case "plan-login", "plan-login-status", "plan-logout":
+		// WebView2 runs the bridge on the UI thread. Never wait here for the browser.
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		switch action {
+		case "plan-login":
+			if a.loginResult != nil {
+				return nil, errors.New("请先完成正在进行的登录")
+			}
+			done := make(chan error, 1)
+			a.loginResult = done
+			go func() {
+				defer recoverTo(func(string) { done <- errors.New("ChatGPT 登录未完成") })
+				done <- loginPlan()
+			}()
+			return nil, nil
+		case "plan-login-status":
+			if a.loginResult == nil {
+				return nil, errors.New("登录已结束")
+			}
+			select {
+			case err := <-a.loginResult:
+				a.loginResult = nil
+				if err != nil {
+					return nil, err
+				}
+			default:
+				return nil, nil
+			}
+		case "plan-logout":
+			if a.loginResult != nil {
+				return nil, errors.New("请先完成登录")
+			}
+			setSession(planSession{})
+		}
+		return a.consoleView(), nil
 	case "boot":
 		a.updates.check()
 		a.mu.Lock()
@@ -265,8 +305,19 @@ func (a *App) handle(action string, in Input) (any, error) {
 	case "pick-folder":
 		return pickFolder()
 	case "clear-local-data":
+		a.mu.Lock()
+		pending := a.loginResult != nil
+		a.mu.Unlock()
+		if pending {
+			return nil, errors.New("请先完成登录")
+		}
 		return nil, a.requestCleanup()
 	case "models":
+		if in.Profile.Base == planBase {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			return newAI(in.Profile, "").models(ctx)
+		}
 		p, err := cleanProfile(in.Profile)
 		if err != nil && (p.Base == "" || !validBase(p.Base)) {
 			return nil, errors.New("请先填写以 https:// 开头的服务地址")
